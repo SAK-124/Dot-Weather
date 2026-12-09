@@ -103,10 +103,11 @@ final class ForecastPager extends FrameLayout {
         }
     }
 
-    void beginPicker(java.util.List<String> names, int current, java.util.function.IntConsumer choose) {
+    void beginPicker(java.util.List<String> names, int current, java.util.function.IntPredicate animated,
+            java.util.function.IntConsumer choose) {
         if (showingDetail || drag != Drag.PENDING || names.isEmpty() || strip != null)
             return;
-        strip = new PickerStrip(getContext(), names, current);
+        strip = new PickerStrip(getContext(), names, current, animated);
         commit = choose;
         LayoutParams lp = new LayoutParams(Math.min(dp(214), getWidth()-dp(24)), dp(104), Gravity.TOP | Gravity.RIGHT);
         lp.rightMargin = dp(12);

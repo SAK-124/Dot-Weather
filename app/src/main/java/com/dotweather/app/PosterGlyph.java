@@ -8,10 +8,19 @@ final class PosterGlyph {
     private static final MatrixFrame[][] LOOPS = new MatrixFrame[COUNT][];
     private static final int SAMPLES = 144;
 
+    static boolean animated(DotGlyph.Icon icon) {
+        return switch (icon) {
+            case CLEAR, PARTLY_DAY, PARTLY_NIGHT, OVERCAST, MOSTLY_CLOUDY,
+                    SPARSE_DRIZZLE, DRIZZLING, DENSE_DRIZZLE, LIGHT_RAIN, RAINY, HEAVY_RAIN,
+                    LIGHT_SNOW, SNOWFALL, BLIZZARD -> true;
+            default -> false;
+        };
+    }
+
     static MatrixFrame at(DotGlyph.Icon icon, long elapsed, boolean experimental) {
         int n = icon.ordinal();
         if (CLOUDS[n] == null) CLOUDS[n] = cloud(icon);
-        if (!experimental || !IdleMotion.animated(icon)) {
+        if (!experimental || !animated(icon)) {
             if (STILL[n] == null) STILL[n] = compose(icon, icon.rest, 0, false);
             return STILL[n];
         }

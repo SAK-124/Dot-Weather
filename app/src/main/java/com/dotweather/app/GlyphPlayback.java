@@ -79,7 +79,7 @@ final class GlyphPlayback {
 
     boolean movingAt(long time) {
         return scattering || (shift != null && time < started + CHANGE_MS)
-                || (!scattering && experimental && IdleMotion.animated(icon));
+                || (!scattering && experimental && (poster ? PosterGlyph.animated(icon) : IdleMotion.animated(icon)));
     }
 
     MatrixFrame at(long time) {

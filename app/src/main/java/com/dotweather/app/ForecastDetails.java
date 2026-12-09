@@ -26,7 +26,7 @@ final class ForecastDetails extends ScrollView {
     private static final DateTimeFormatter WEEKDAY = DateTimeFormatter.ofPattern("EEEE", Locale.ENGLISH);
     private static final String[] PERIODS = {"Night", "Morning", "Afternoon", "Evening"};
     private final LinearLayout body;
-    private final Runnable back, refresh;
+    private final Runnable refresh;
     private WeatherPalette colors;
     private WeatherData.City city;
     private WeatherData.Forecast forecast;
@@ -39,9 +39,8 @@ final class ForecastDetails extends ScrollView {
     java.util.function.Consumer<WeatherPalette> onPalette;
     private final TextView[] tabs = new TextView[4];
 
-    ForecastDetails(Context context, Runnable back, Runnable refresh) {
+    ForecastDetails(Context context, Runnable refresh) {
         super(context);
-        this.back = back;
         this.refresh = refresh;
         setFillViewport(true);
         setVerticalScrollBarEnabled(false);
@@ -64,7 +63,7 @@ final class ForecastDetails extends ScrollView {
         if (day == null) {
             setBackgroundColor(colors.paper());
             body.removeAllViews();
-            addNavigation(city, forecast);
+            addLocation(city, forecast);
             body.addView(label("Day forecast", 32, colors.ink()), full(68));
             unavailable();
             return;
@@ -85,7 +84,7 @@ final class ForecastDetails extends ScrollView {
             colors = paletteFor(hours.get(selected));
         setBackgroundColor(colors.paper());
         body.removeAllViews();
-        addNavigation(city, forecast);
+        addLocation(city, forecast);
         if (onPalette != null) onPalette.accept(colors);
         WeatherData.Hour selectedHour = hours.isEmpty() ? null : hours.get(selected);
         LinearLayout hero = row();
@@ -218,12 +217,7 @@ final class ForecastDetails extends ScrollView {
         return WeatherPalette.of(DotGlyph.icon(hour.code(), hour.daylight()));
     }
 
-    private void addNavigation(WeatherData.City city, WeatherData.Forecast forecast) {
-        LinearLayout nav = row();
-        body.addView(nav, full(46));
-        TextView exit = label("←  OVERVIEW", 12, colors.ink());
-        exit.setOnClickListener(v -> back.run());
-        nav.addView(exit, weight(1));
+    private void addLocation(WeatherData.City city, WeatherData.Forecast forecast) {
         TextView location = label(
                 forecast != null && forecast.fetchedAt() == 0
                         ? "EXPLORER MODE"
@@ -231,7 +225,7 @@ final class ForecastDetails extends ScrollView {
                 14,
                 colors.ink());
         location.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
-        nav.addView(location, weight(1));
+        body.addView(location, full(46));
         rule(body);
     }
 

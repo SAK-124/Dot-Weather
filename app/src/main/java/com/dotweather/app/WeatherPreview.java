@@ -24,6 +24,10 @@ record WeatherPreview(String name, int code, boolean day, int temp) {
             new WeatherPreview("Heavy hailstorm", 99, true, 17),
             new WeatherPreview("Mostly cloudy", WeatherData.MOSTLY_CLOUDY, true, 20));
 
+    boolean animated() {
+        return PosterGlyph.animated(DotGlyph.icon(code, day));
+    }
+
     WeatherData.Reading reading(ZoneId zone) {
         boolean wet = code >= 45 && code <= 99;
         boolean storm = code >= 95 && code <= 99;

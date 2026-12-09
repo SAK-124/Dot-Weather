@@ -442,6 +442,14 @@ final class WeatherData {
         preferences.edit().putBoolean("fahrenheit", fahrenheit).apply();
     }
 
+    boolean liveWeatherAnimations() {
+        return preferences.getBoolean("app_idle_animation", preferences.getBoolean("experimental_idle", false));
+    }
+
+    void setLiveWeatherAnimations(boolean enabled) {
+        preferences.edit().putBoolean("app_idle_animation", enabled).apply();
+    }
+
     private int color(Face face, ColorPart part) {
         return preferences.getInt(colorKey(face, part), part.defaultFor(face));
     }

@@ -168,7 +168,7 @@ public final class MainActivity extends Activity {
         homeScroll = new ScrollView(this);
         homeScroll.setFillViewport(true);
         homeScroll.setVerticalScrollBarEnabled(false);
-        details = new ForecastDetails(this, () -> pager.open(false,true), () -> {TouchFeedback.tick(details); refresh(true);});
+        details = new ForecastDetails(this, () -> {TouchFeedback.tick(details); refresh(true);});
         pager = new ForecastPager(this, homeScroll, details, new ForecastPager.Actions() {
             public void prepareDetails(){MainActivity.this.prepareDetails();}
             public void refresh() { MainActivity.this.refresh(true); }
@@ -189,7 +189,7 @@ public final class MainActivity extends Activity {
         setContentView(pager);
         dashboard = new WeatherDashboard(this, this::showPicker, this::showDisplaySettings,
                 this::pinWidget, () -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://open-meteo.com/"))),
-                () -> pager.open(true,true), this::selectDay);
+                this::selectDay);
         dashboard.onPickerHold(this::scrubPicker);
         dashboard.onPalette=p->{pager.theme(p);homeScroll.invalidate();};
         homeScroll.setBackground(dashboard.backdrop(homeScroll));
@@ -260,7 +260,8 @@ public final class MainActivity extends Activity {
         java.util.ArrayList<String> labels = new java.util.ArrayList<>();
         if (explorer) {
             for (WeatherPreview sky : WeatherPreview.ALL) labels.add(sky.name());
-            pager.beginPicker(labels, data.previewIndex(), this::selectPreview);
+            pager.beginPicker(labels, data.previewIndex(), index -> WeatherPreview.ALL.get(index).animated(),
+                    this::selectPreview);
         } else {
             List<WeatherData.City> saved = data.cities();
             int current = 0;
@@ -268,7 +269,7 @@ public final class MainActivity extends Activity {
                 labels.add(saved.get(i).name());
                 if (saved.get(i).id()==city.id()) current=i;
             }
-            pager.beginPicker(labels, current, i -> switchCity(saved.get(i)));
+            pager.beginPicker(labels, current, index -> false, i -> switchCity(saved.get(i)));
         }
     }
 
@@ -294,7 +295,21 @@ public final class MainActivity extends Activity {
         BottomSheet sheet=new BottomSheet(this, "Weather preview", PAPER, INK, LINE, MEDIUM);
         for(int i=0;i<WeatherPreview.ALL.size();i++){
             int index=i;
-            TextView option=button(WeatherPreview.ALL.get(i).name(),i==data.previewIndex());
+            WeatherPreview sky = WeatherPreview.ALL.get(i);
+            boolean selected = i == data.previewIndex();
+            LinearLayout option = row();
+            option.setPadding(dp(10), 0, dp(10), 0);
+            option.setMinimumHeight(dp(44));
+            option.setBackground(touchSurface(selected ? INK : Color.TRANSPARENT, LINE, 7));
+            option.addView(label(sky.name(), 14, selected ? PAPER : INK, null), weighted(1));
+            if (sky.animated()) {
+                TextView badge = label("Animated", 11, selected ? PAPER : MUTED, MEDIUM);
+                badge.setPadding(dp(6), 0, 0, 0);
+                option.addView(badge);
+            }
+            option.setSelected(selected);
+            option.setFocusable(true);
+            option.setContentDescription(sky.name() + (sky.animated() ? ", animated" : ""));
             TouchFeedback.onClick(option, v -> {
                 sheet.dialog.dismiss();
                 selectPreview(index);
@@ -358,7 +373,8 @@ public final class MainActivity extends Activity {
         WeatherData.Forecast forecast = shown.forecast();
         WeatherData.Day day = forecast == null ? null : forecast.dayFor(selectedDate);
         if (day == null || (forecast != null && day == forecast.dayFor(null))) selectedDate = null;
-        WeatherPalette colors = dashboard.update(city, shown, display, refreshed, selectedDate == null ? null : day);
+        WeatherPalette colors = dashboard.update(city, shown, display, refreshed,
+                selectedDate == null ? null : day, data.liveWeatherAnimations());
         if(explorer) dashboard.previewName(data.preview().name());
         detailsDirty=true;
         if(details.getVisibility()==View.VISIBLE) prepareDetails();
@@ -435,6 +451,7 @@ public final class MainActivity extends Activity {
         final LinearLayout content = column();
         boolean widgets;
         boolean legacyExpanded;
+        boolean experimentalExpanded;
 
         void open() {
             data.defaultLegacyStyle();
@@ -472,7 +489,10 @@ public final class MainActivity extends Activity {
         private void refresh() {
             content.removeAllViews();
             if (widgets) populateWidgets();
-            else populateAppSettings(content, this::refresh);
+            else populateAppSettings(content, experimentalExpanded, () -> {
+                experimentalExpanded = !experimentalExpanded;
+                refresh();
+            });
         }
 
         private void populateWidgets() {
@@ -486,16 +506,10 @@ public final class MainActivity extends Activity {
             }
             content.addView(clocks, fillWrap());
             rule(content, 17, 2);
-            LinearLayout legacy = row();
-            legacy.setMinimumHeight(dp(47));
-            legacy.addView(label("Legacy", 17, INK, MEDIUM), weighted(1));
-            legacy.addView(label(legacyExpanded ? "▴" : "▾", 18, MUTED, null));
-            legacy.setContentDescription(legacyExpanded ? "Collapse Legacy" : "Expand Legacy");
-            TouchFeedback.onClick(legacy, view -> {
+            content.addView(disclosureRow("Legacy", legacyExpanded, () -> {
                 legacyExpanded = !legacyExpanded;
                 refresh();
-            });
-            content.addView(legacy, fillWrap());
+            }), fillWrap());
             if (!legacyExpanded) return;
 
             TextView tribute = label("Dot Weather started with this widget.", 13, MUTED, null);
@@ -518,7 +532,8 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void populateAppSettings(LinearLayout controls, Runnable refreshControls) {
+    private void populateAppSettings(LinearLayout controls, boolean experimentalExpanded,
+            Runnable toggleExperimental) {
         settingsHeading(controls, "Temperature");
         controls.addView(previewChoices(
                 new View[]{unitPreview("°C"), unitPreview("°F")},
@@ -526,7 +541,6 @@ public final class MainActivity extends Activity {
             data.setFahrenheit(index == 1);
             showReading();
             WeatherWidget.updateAll(this, false);
-            refreshControls.run();
         }), fillWrap());
 
         rule(controls, 11, 0);
@@ -537,7 +551,6 @@ public final class MainActivity extends Activity {
                 new String[]{"Light", "Dark"}, data.blackAppIcon() ? 1 : 0, index -> {
             data.setBlackAppIcon(index == 1);
             applyLauncherIcon(index == 1);
-            refreshControls.run();
         }), fillWrap());
 
         rule(controls, 12, 4);
@@ -547,7 +560,15 @@ public final class MainActivity extends Activity {
         }), fillWrap());
 
         rule(controls, 4, 0);
-        settingsHeading(controls, "Experimental");
+        controls.addView(disclosureRow("Experimental", experimentalExpanded, toggleExperimental), fillWrap());
+        if (experimentalExpanded) populateAppExperiments(controls);
+
+        TextView credit = label("Dot Weather " + versionName() + " · Forecasts by Open-Meteo", 12, MUTED, null);
+        credit.setPadding(0, dp(28), 0, dp(4));
+        controls.addView(credit, fillWrap());
+    }
+
+    private void populateAppExperiments(LinearLayout controls) {
         controls.addView(switchRow("Explorer mode", "Try any weather condition.", explorer,
                 (button, enabled) -> {
                     TouchFeedback.tick(button);
@@ -563,10 +584,11 @@ public final class MainActivity extends Activity {
                         WeatherWidget.requestMissingReadings(this);
                     }
                 }), fillWrap());
-
-        TextView credit = label("Dot Weather " + versionName() + " · Forecasts by Open-Meteo", 12, MUTED, null);
-        credit.setPadding(0, dp(16), 0, 0);
-        controls.addView(credit, fillWrap());
+        controls.addView(switchRow("Live weather animations", "Only some weather art is animated for now.",
+                data.liveWeatherAnimations(), (button, enabled) -> {
+                    data.setLiveWeatherAnimations(enabled);
+                    showReading();
+                }), fillWrap());
     }
 
     private LinearLayout widgetCard(WidgetStyle style, int height, Runnable open) {
@@ -652,7 +674,7 @@ public final class MainActivity extends Activity {
 
         LinearLayout controls = column();
         sheet.body.addView(controls, fillWrap());
-        populateWidgetSettings(style, controls, preview);
+        populateWidgetSettings(style, controls, preview, false);
         sheet.open();
         return sheet;
     }
@@ -672,21 +694,41 @@ public final class MainActivity extends Activity {
         return new WidgetPreviewRenderer(this, data).bitmap(style.settingsId, style.clock(), style.sculpted());
     }
 
-    private void populateWidgetSettings(WidgetStyle style, LinearLayout controls, ImageView preview) {
+    private void populateWidgetSettings(WidgetStyle style, LinearLayout controls, ImageView preview,
+            boolean experimentalExpanded) {
         controls.removeAllViews();
         int id = style.settingsId;
-        Runnable changed = () -> {
+        Runnable apply = () -> {
             int[] widgetIds = AppWidgetManager.getInstance(this).getAppWidgetIds(new ComponentName(this, style.provider));
             data.updateWidgetStyle(style, widgetIds);
             WeatherWidget.updateAll(this, false);
             preview.setImageBitmap(widgetPreview(style));
-            populateWidgetSettings(style, controls, preview);
+        };
+        Runnable changed = () -> {
+            apply.run();
+            populateWidgetSettings(style, controls, preview, experimentalExpanded);
         };
         if (style.clock()) populateClockWidgetSettings(style, controls, changed);
-        else populateLegacyWidgetSettings(style, controls, changed);
+        else populateLegacyWidgetSettings(style, controls, apply, changed);
 
         rule(controls, 8, 0);
-        settingsHeading(controls, "Experimental");
+        controls.addView(disclosureRow("Experimental", experimentalExpanded,
+                () -> populateWidgetSettings(style, controls, preview, !experimentalExpanded)), fillWrap());
+        if (experimentalExpanded) populateWidgetExperiments(style, controls, apply);
+
+        TextView reset = label("Reset style", 14, RUST, MEDIUM);
+        reset.setGravity(Gravity.CENTER_VERTICAL);
+        reset.setMinimumHeight(dp(46));
+        TouchFeedback.onClick(reset, view -> {
+            data.resetWidgetDisplay(id);
+            if (style.clock()) data.resetClockSettings(id);
+            changed.run();
+        });
+        controls.addView(reset, fillWrap());
+    }
+
+    private void populateWidgetExperiments(WidgetStyle style, LinearLayout controls, Runnable changed) {
+        int id = style.settingsId;
         controls.addView(label("On tap", 14, INK, MEDIUM), fillWrap());
         WeatherData.Display display = data.display(id);
         controls.addView(actionChoices(explorer ? "Next weather" : "Next city", display.tapAction().ordinal(), index -> {
@@ -700,19 +742,10 @@ public final class MainActivity extends Activity {
                         changed.run();
                     }), fillWrap());
         }
-
-        TextView reset = label("Reset style", 14, RUST, MEDIUM);
-        reset.setGravity(Gravity.CENTER_VERTICAL);
-        reset.setMinimumHeight(dp(46));
-        TouchFeedback.onClick(reset, view -> {
-            data.resetWidgetDisplay(id);
-            if (style.clock()) data.resetClockSettings(id);
-            changed.run();
-        });
-        controls.addView(reset, fillWrap());
     }
 
-    private void populateLegacyWidgetSettings(WidgetStyle style, LinearLayout controls, Runnable changed) {
+    private void populateLegacyWidgetSettings(WidgetStyle style, LinearLayout controls, Runnable apply,
+            Runnable changed) {
         int id = style.settingsId;
         WeatherData.Display display = data.display(id);
         settingsHeading(controls, "Temperature");
@@ -720,7 +753,7 @@ public final class MainActivity extends Activity {
                 new View[]{unitPreview("°C"), unitPreview("°F")},
                 new String[]{"Celsius", "Fahrenheit"}, display.fahrenheit() ? 1 : 0, index -> {
             data.setWidgetFahrenheit(id, index == 1);
-            changed.run();
+            apply.run();
         }), fillWrap());
         if (style == WidgetStyle.COMPACT) {
             controls.addView(switchRow("City and condition", "Show both below the temperature.",
@@ -780,6 +813,20 @@ public final class MainActivity extends Activity {
         heading.setPadding(0, dp(13), 0, dp(7));
         heading.setAccessibilityHeading(true);
         controls.addView(heading, fillWrap());
+    }
+
+    private LinearLayout disclosureRow(String title, boolean expanded, Runnable toggle) {
+        LinearLayout header = row();
+        header.setMinimumHeight(dp(48));
+        header.addView(label(title, 17, INK, MEDIUM), weighted(1));
+        ImageView chevron = new ImageView(this);
+        chevron.setImageResource(R.drawable.settings_chevron);
+        chevron.setRotation(expanded ? 180 : 0);
+        header.addView(chevron, new LinearLayout.LayoutParams(dp(26), dp(26)));
+        header.setContentDescription((expanded ? "Collapse " : "Expand ") + title);
+        header.setFocusable(true);
+        TouchFeedback.onClick(header, view -> toggle.run());
+        return header;
     }
 
     private LinearLayout widgetColorRow(String title, int value, int defaultColor,
@@ -875,35 +922,15 @@ public final class MainActivity extends Activity {
     }
 
     private LinearLayout previewChoices(View[] previews, String[] labels, int selected, SelectOption listener) {
-        LinearLayout group = row();
-        group.setGravity(Gravity.CENTER_VERTICAL);
+        DotChoices group = new DotChoices(this, selected, INK, 74, 74);
         for (int i = 0; i < labels.length; i++) {
             final int index = i;
             LinearLayout tile = column();
             tile.setGravity(Gravity.CENTER);
-            tile.setMinimumHeight(dp(78));
-            View preview = previews[i];
-            preview.setAlpha(1f);
-            float restingScale = i == selected ? 1.18f : 1f;
-            preview.setScaleX(restingScale);
-            preview.setScaleY(restingScale);
-            if (preview instanceof TextView symbol)
-                symbol.setTextColor(i == selected ? settingsAccent() : INK);
-            LinearLayout.LayoutParams previewParams = new LinearLayout.LayoutParams(dp(62), dp(62));
-            tile.addView(preview, previewParams);
-            tile.setSelected(i == selected);
-            tile.setFocusable(true);
-            tile.setContentDescription(labels[i] + (i == selected ? ", selected" : ""));
-            TouchFeedback.onClick(tile, view -> {
-                preview.animate().cancel();
-                preview.setScaleX(restingScale);
-                preview.setScaleY(restingScale);
-                preview.animate().scaleX(1.25f).scaleY(1.25f).setDuration(110)
-                        .withEndAction(() -> listener.select(index)).start();
-            });
-            LinearLayout.LayoutParams tileParams = weighted(1);
-            if (i > 0) tileParams.leftMargin = dp(8);
-            group.addView(tile, tileParams);
+            tile.setMinimumHeight(dp(82));
+            previews[i].setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            tile.addView(previews[i], new LinearLayout.LayoutParams(dp(56), dp(56)));
+            group.addOption(tile, labels[i], () -> listener.select(index));
         }
         return group;
     }
@@ -920,15 +947,6 @@ public final class MainActivity extends Activity {
         return preview;
     }
 
-    private int settingsAccent() {
-        int accent = dashboard.currentPalette().accent();
-        double maxLuminance = (Color.luminance(PAPER) + .05) / 4.5 - .05;
-        while (Color.luminance(accent) > maxLuminance) {
-            accent = WeatherPalette.mix(accent, INK, .18f);
-        }
-        return accent;
-    }
-
     private View launcherPreview(int icon, int background, String description) {
         ImageView preview = new ImageView(this);
         preview.setImageResource(icon);
@@ -943,27 +961,20 @@ public final class MainActivity extends Activity {
     private LinearLayout actionChoices(String nextLabel, int selected, SelectOption listener) {
         String[] glyphs = {"→", "↻"};
         String[] labels = {nextLabel, "Refresh"};
-        LinearLayout group = row();
-        group.setGravity(Gravity.CENTER_VERTICAL);
+        DotChoices group = new DotChoices(this, selected, INK, 108, 52);
         for (int i = 0; i < labels.length; i++) {
             final int index = i;
             LinearLayout choice = column();
             choice.setGravity(Gravity.CENTER);
-            choice.setMinimumHeight(dp(48));
-            int color = i == selected ? INK : MUTED;
-            TextView glyph = label(glyphs[i], 21, i == selected ? RUST : MUTED,
+            choice.setMinimumHeight(dp(60));
+            TextView glyph = label(glyphs[i], 21, INK,
                     Typeface.create("sans-serif", Typeface.BOLD));
             glyph.setGravity(Gravity.CENTER);
             choice.addView(glyph, new LinearLayout.LayoutParams(-1, dp(25)));
-            TextView caption = label(labels[i], 11.5f, color, null);
+            TextView caption = label(labels[i], 11.5f, INK, null);
             caption.setGravity(Gravity.CENTER);
             choice.addView(caption, new LinearLayout.LayoutParams(-1, dp(17)));
-            choice.setFocusable(true);
-            choice.setContentDescription(labels[i] + (i == selected ? ", selected" : ""));
-            TouchFeedback.onClick(choice, view -> listener.select(index));
-            LinearLayout.LayoutParams params = weighted(1);
-            if (i > 0) params.leftMargin = dp(8);
-            group.addView(choice, params);
+            group.addOption(choice, labels[i], () -> listener.select(index));
         }
         return group;
     }

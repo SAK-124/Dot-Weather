@@ -10,6 +10,7 @@ final class ClockFace {
     final boolean abstractFace;
     final float w, h, scale, x0, y0, clockX, clockY, clockH, clockW;
     private final TextPaint p = new TextPaint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final DotWeatherMark mark = new DotWeatherMark();
     private static final Typeface MONO = Typeface.create("monospace", Typeface.BOLD);
     private static final Typeface DISPLAY = Typeface.create("sans-serif-condensed", Typeface.BOLD);
     private static final Path ABSTRACT = outline();
@@ -176,9 +177,7 @@ final class ClockFace {
         AngularDigits.draw(c, pWith(ink), value, x, y + height - 80 * s, s);
     }
     private void brand(Canvas c, float x, float y, WeatherPalette colors) {
-        for (int j = 0; j < 3; j++)
-            for (int i = 0; i < 3; i++)
-                c.drawCircle(x + i * 8, y + j * 8, 2.7f, pWith(i == 2 && j == 0 ? colors.accent() : colors.ink()));
+        mark.draw(c, x - 5, y - 7, 29, colors.ink(), colors.accent());
         text(c, "DOT", x + 34, y + 5, 14, 68, colors.ink(), DISPLAY);
         text(c, "WEATHER", x + 34, y + 21, 14, 76, colors.ink(), DISPLAY);
     }

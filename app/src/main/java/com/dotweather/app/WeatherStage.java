@@ -104,12 +104,8 @@ final class WeatherStage extends View {
         }
     }
 
-    void update(WeatherData.City city, WeatherData.Reading reading, WeatherData.Display nextDisplay, boolean refreshed) {
-        update(city, reading, nextDisplay, refreshed, null);
-    }
-
     void update(WeatherData.City city, WeatherData.Reading reading, WeatherData.Display nextDisplay,
-                boolean refreshed, WeatherData.Day selected) {
+                boolean refreshed, WeatherData.Day selected, boolean animateIdle) {
         boolean first = display == null;
         boolean cityChanged = !this.city.equals(city.name());
         if (!nextDisplay.equals(display)) {
@@ -127,20 +123,20 @@ final class WeatherStage extends View {
         boolean selectionReady = awaitingSelection && (forecast != null || reading.failed());
         if (selectionReady) awaitingSelection = false;
         if (first || !ValueAnimator.areAnimatorsEnabled()) {
-            playback = GlyphPlayback.idle(nextIcon, display.experimental(),poster);
+            playback = GlyphPlayback.idle(nextIcon, animateIdle, poster);
         } else if (!awaitingSelection && (nextIcon != icon || (playback.scattering && (refreshed || selectionReady || cityChanged)))) {
             if ((refreshed || selectionReady) && playback.scattering) {
-                playback=playback.reform(nextIcon,display.experimental());
+                playback = playback.reform(nextIcon, animateIdle);
                 startOnDraw=false;
                 if (refreshTouch) postDelayed(gatherTouch, Math.max(0, playback.started - SystemClock.uptimeMillis()));
             } else {
                 stopRefreshFeedback();
-                playback=painted!=null && poster ? playback.fromVisible(painted,nextIcon,display.experimental())
-                        : playback.change(nextIcon,display.experimental());
+                playback = painted != null && poster ? playback.fromVisible(painted, nextIcon, animateIdle)
+                        : playback.change(nextIcon, animateIdle);
                 startOnDraw=poster;
             }
-        } else if (playback.experimental != display.experimental()) {
-            playback = GlyphPlayback.idle(nextIcon, display.experimental(),poster);
+        } else if (playback.experimental != animateIdle) {
+            playback = GlyphPlayback.idle(nextIcon, animateIdle, poster);
         }
         if (poster && (first || nextIcon != icon)) {
             System.arraycopy(accents,0,oldAccents,0,accents.length);

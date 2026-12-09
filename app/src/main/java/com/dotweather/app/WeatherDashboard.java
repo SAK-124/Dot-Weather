@@ -23,6 +23,7 @@ final class WeatherDashboard extends ViewGroup {
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("EEE", Locale.ENGLISH);
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path scratchPath = new Path();
+    private final DotWeatherMark mark = new DotWeatherMark();
     private final WeatherStage stage;
     private final TextView brand, city, status, condition, pin, attribution, settings, unit;
     private final TextView[] metricNames = new TextView[3], metricValues = new TextView[3];
@@ -41,7 +42,7 @@ final class WeatherDashboard extends ViewGroup {
     private float scaleX, scaleY, horizontalOffset;
     private record Zone(int left, int top, int width, int height, float textSize) {}
     WeatherDashboard(Context context, Runnable citiesAction, Runnable settingsAction,
-            Runnable pinAction, Runnable attributionAction, Runnable detailsAction, java.util.function.IntConsumer selectDay) {
+            Runnable pinAction, Runnable attributionAction, java.util.function.IntConsumer selectDay) {
         super(context);
         setWillNotDraw(false);
         brand = text("DOT\nWEATHER", 51, 8, 106, 43, 13, LABEL_TYPEFACE, Gravity.START);
@@ -74,12 +75,10 @@ final class WeatherDashboard extends ViewGroup {
         }
         pin = text("＋  ADD WIDGET", 18, 720, 138, 40, 10, LABEL_TYPEFACE, Gravity.START);
         TouchFeedback.onClick(pin, v -> pinAction.run());
-        TextView details = text("DETAILS  →", 158, 720, 85, 40, 10, LABEL_TYPEFACE, Gravity.CENTER);
-        details.setOnClickListener(v -> detailsAction.run());
         attribution = text("OPEN-METEO  ↗", 248, 720, 134, 40, 9, BODY_TYPEFACE, Gravity.END);
         attribution.setContentDescription("Weather data by Open-Meteo");
         TouchFeedback.onClick(attribution, v -> attributionAction.run());
-        for (View v : new View[] {city, settings, pin, attribution, details}) {
+        for (View v : new View[] {city, settings, pin, attribution}) {
             v.setBackground(new RippleDrawable(
                     ColorStateList.valueOf(0x33777777), null, new ColorDrawable(Color.WHITE)));
             v.setFocusable(true);
@@ -157,13 +156,13 @@ final class WeatherDashboard extends ViewGroup {
         invalidate();
     }
     WeatherPalette update(WeatherData.City location, WeatherData.Reading reading, WeatherData.Display display,
-            boolean refreshed, WeatherData.Day selected) {
+            boolean refreshed, WeatherData.Day selected, boolean animateIdle) {
         WeatherData.Forecast f = reading.forecast();
         int code = selected != null ? selected.code() : f == null ? -1 : f.code();
         boolean day = selected != null || (f != null && f.day());
         currentSky = f == null ? DotGlyph.Icon.LOADING : DotGlyph.icon(code, day);
         WeatherPalette target = WeatherPalette.of(currentSky);
-        stage.update(location, reading, display, refreshed, selected);
+        stage.update(location, reading, display, refreshed, selected, animateIdle);
         city.setText(
                 getResources().getString(R.string.city_menu_label, location.name().toUpperCase(Locale.ROOT)));
         city.setContentDescription("Saved cities. Current city " + location.name());
@@ -269,7 +268,7 @@ final class WeatherDashboard extends ViewGroup {
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(palette.field());
         drawField(c);
-        drawBrandMark(c, ink, accent);
+        mark.draw(c, 11, 10, 32, ink, accent);
         paint.setColor(ink);
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(1.45f);
@@ -327,41 +326,6 @@ final class WeatherDashboard extends ViewGroup {
         c.restore();
     }
 
-    private void drawBrandMark(Canvas canvas, int inkColor, int accentColor) {
-        canvas.save();
-        float markScale = 32f / 580.44f;
-        canvas.translate(11, 10);
-        canvas.scale(markScale, markScale);
-        canvas.translate(-248.32f, -213.04f);
-        canvas.translate(82, 82);
-        canvas.scale(.84f, .84f);
-
-        Path crescent = new Path();
-        crescent.setFillType(Path.FillType.EVEN_ODD);
-        crescent.addCircle(600, 440, 125, Path.Direction.CW);
-        Path cutout = new Path();
-        cutout.addCircle(535, 510, 88, Path.Direction.CW);
-        crescent.op(cutout, Path.Op.DIFFERENCE);
-        paint.setStyle(Paint.Style.FILL);
-        paint.setAlpha(255);
-        paint.setColor(accentColor);
-        canvas.drawPath(crescent, paint);
-
-        paint.setColor(inkColor);
-        for (float y : new float[] {510, 650, 790})
-            for (float x : new float[] {255, 395, 535})
-                canvas.drawCircle(x, y, 57, paint);
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(48);
-        paint.setStrokeCap(Paint.Cap.ROUND);
-        canvas.drawLine(600, 180, 600, 250, paint);
-        canvas.drawLine(415, 255, 465, 305, paint);
-        canvas.drawLine(735, 305, 785, 255, paint);
-        canvas.drawLine(790, 440, 860, 440, paint);
-        canvas.drawLine(735, 575, 785, 625, paint);
-        paint.setStyle(Paint.Style.FILL);
-        canvas.restore();
-    }
     android.graphics.drawable.Drawable backdrop(View host) {
         return new android.graphics.drawable.Drawable() {
             @Override
