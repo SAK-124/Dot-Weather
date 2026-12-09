@@ -1,3 +1,3 @@
 <inset xmlns:android="http://schemas.android.com/apk/res/android"
-    android:drawable="@drawable/launcher_light" android:inset="14dp">
-</inset>
+    android:drawable="@drawable/launcher_light"
+    android:inset="7%" />

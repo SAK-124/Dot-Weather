@@ -6,6 +6,7 @@ import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
 import android.content.ComponentName;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -45,6 +46,9 @@ public final class MainActivity extends Activity {
     private static final Typeface MEDIUM = Typeface.create("sans-serif-medium", Typeface.NORMAL);
     private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH);
     private static final ExecutorService NETWORK = Executors.newFixedThreadPool(2);
+    private static final String[] LAUNCHER_ALIASES = {
+            ".LauncherLight", ".LauncherBlack", ".LauncherLightCircle", ".LauncherBlackCircle"
+    };
 
     private WeatherData data;
     private SheetUi sheetUi;
@@ -73,7 +77,7 @@ public final class MainActivity extends Activity {
         super.onCreate(state);
         sheetUi = new SheetUi(this, INK, LINE);
         data = new WeatherData(this);
-        applyLauncherIcon(data.blackAppIcon());
+        applyLauncherIcon();
         if (state==null) selectFromIntent(getIntent());
         explorer=data.explorerMode();
         city = data.selectedCity();
@@ -545,13 +549,7 @@ public final class MainActivity extends Activity {
 
         rule(controls, 11, 0);
         settingsHeading(controls, "App icon");
-        controls.addView(previewChoices(
-                new View[]{launcherPreview(R.drawable.launcher_light, Color.WHITE, "Light app icon preview"),
-                        launcherPreview(R.drawable.launcher_black, Color.BLACK, "Dark app icon preview")},
-                new String[]{"Light", "Dark"}, data.blackAppIcon() ? 1 : 0, index -> {
-            data.setBlackAppIcon(index == 1);
-            applyLauncherIcon(index == 1);
-        }), fillWrap());
+        addAppIconOptions(controls);
 
         rule(controls, 12, 4);
         controls.addView(switchRow("Vibration", "Feedback when you tap.", data.haptics(), (button, enabled) -> {
@@ -566,6 +564,35 @@ public final class MainActivity extends Activity {
         TextView credit = label("Dot Weather " + versionName() + " · Forecasts by Open-Meteo", 12, MUTED, null);
         credit.setPadding(0, dp(28), 0, dp(4));
         controls.addView(credit, fillWrap());
+    }
+
+    private void addAppIconOptions(LinearLayout controls) {
+        ImageView light = new ImageView(this);
+        ImageView dark = new ImageView(this);
+        Runnable updatePreviews = () -> {
+            boolean circle = data.circleAppIcon();
+            light.setImageResource(circle ? R.drawable.launcher_icon_light_round : R.drawable.launcher_icon_light);
+            dark.setImageResource(circle ? R.drawable.launcher_icon_black_round : R.drawable.launcher_icon_black);
+        };
+        updatePreviews.run();
+        controls.addView(previewChoices(new View[]{light, dark},
+                new String[]{"Light app icon", "Dark app icon"}, data.blackAppIcon() ? 1 : 0, index -> {
+                    data.setBlackAppIcon(index == 1);
+                    applyLauncherIcon();
+                }), fillWrap());
+
+        DotChoices shapes = new DotChoices(this, data.circleAppIcon() ? 1 : 0, INK, 98, 34);
+        for (String name : new String[]{"Squircle", "Circle"}) {
+            TextView option = label(name, 14, INK, MEDIUM);
+            option.setGravity(Gravity.CENTER);
+            option.setMinimumHeight(dp(48));
+            shapes.addOption(option, name + " app icon", () -> {
+                data.setCircleAppIcon(name.equals("Circle"));
+                applyLauncherIcon();
+                updatePreviews.run();
+            });
+        }
+        controls.addView(shapes, fillWrap());
     }
 
     private void populateAppExperiments(LinearLayout controls) {
@@ -883,23 +910,20 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void applyLauncherIcon(boolean black) {
-        android.content.pm.PackageManager manager = getPackageManager();
-        ComponentName light = new ComponentName(this, getPackageName() + ".LauncherLight");
-        ComponentName dark = new ComponentName(this, getPackageName() + ".LauncherBlack");
-        ComponentName enable = black ? dark : light;
-        ComponentName disable = black ? light : dark;
-        if (manager.getComponentEnabledSetting(enable)
-                != android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
-            manager.setComponentEnabledSetting(enable,
-                    android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-                    android.content.pm.PackageManager.DONT_KILL_APP);
+    private void applyLauncherIcon() {
+        int active = (data.circleAppIcon() ? 2 : 0) + (data.blackAppIcon() ? 1 : 0);
+        // Enable the new icon before removing the old entry.
+        setLauncherAlias(active, PackageManager.COMPONENT_ENABLED_STATE_ENABLED);
+        for (int i = 0; i < LAUNCHER_ALIASES.length; i++) {
+            if (i != active) setLauncherAlias(i, PackageManager.COMPONENT_ENABLED_STATE_DISABLED);
         }
-        if (manager.getComponentEnabledSetting(disable)
-                != android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED) {
-            manager.setComponentEnabledSetting(disable,
-                    android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                    android.content.pm.PackageManager.DONT_KILL_APP);
+    }
+
+    private void setLauncherAlias(int index, int state) {
+        PackageManager manager = getPackageManager();
+        ComponentName component = new ComponentName(this, getPackageName() + LAUNCHER_ALIASES[index]);
+        if (manager.getComponentEnabledSetting(component) != state) {
+            manager.setComponentEnabledSetting(component, state, PackageManager.DONT_KILL_APP);
         }
     }
 
@@ -944,17 +968,6 @@ public final class MainActivity extends Activity {
         preview.setGravity(Gravity.CENTER);
         preview.setIncludeFontPadding(false);
         preview.setContentDescription(unit + " temperature unit preview");
-        return preview;
-    }
-
-    private View launcherPreview(int icon, int background, String description) {
-        ImageView preview = new ImageView(this);
-        preview.setImageResource(icon);
-        preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        preview.setBackground(surface(background, Color.TRANSPARENT, 17));
-        preview.setClipToOutline(true);
-        preview.setPadding(dp(2), dp(2), dp(2), dp(2));
-        preview.setContentDescription(description);
         return preview;
     }
 

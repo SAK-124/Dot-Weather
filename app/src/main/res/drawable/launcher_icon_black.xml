@@ -1,0 +1,4 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@drawable/launcher_plate_black" />
+    <item android:drawable="@drawable/launcher_black" />
+</layer-list>

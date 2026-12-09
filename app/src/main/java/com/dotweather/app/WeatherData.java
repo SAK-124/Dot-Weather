@@ -323,6 +323,8 @@ final class WeatherData {
     void setHaptics(boolean enabled) { preferences.edit().putBoolean("haptics", enabled).apply(); }
     boolean blackAppIcon() { return preferences.getBoolean("black_app_icon", false); }
     void setBlackAppIcon(boolean enabled) { preferences.edit().putBoolean("black_app_icon", enabled).apply(); }
+    boolean circleAppIcon() { return preferences.getBoolean("circle_app_icon", false); }
+    void setCircleAppIcon(boolean enabled) { preferences.edit().putBoolean("circle_app_icon", enabled).apply(); }
     int previewIndex() {
         int saved = preferences.getInt("weather_preview_index", 0);
         return saved >= 0 && saved < WeatherPreview.ALL.size() ? saved : 0;

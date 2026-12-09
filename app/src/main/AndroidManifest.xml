@@ -30,6 +30,24 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
+        <activity-alias android:name=".LauncherLightCircle" android:targetActivity=".MainActivity"
+            android:label="@string/app_name" android:icon="@mipmap/ic_launcher_light_round"
+            android:roundIcon="@mipmap/ic_launcher_light_round"
+            android:enabled="false" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LauncherBlackCircle" android:targetActivity=".MainActivity"
+            android:label="@string/app_name" android:icon="@mipmap/ic_launcher_black_round"
+            android:roundIcon="@mipmap/ic_launcher_black_round"
+            android:enabled="false" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
         <receiver android:name=".WeatherWidget" android:label="@string/widget_name" android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
