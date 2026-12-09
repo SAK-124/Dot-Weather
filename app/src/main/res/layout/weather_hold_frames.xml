@@ -1,0 +1,74 @@
+<merge xmlns:android="http://schemas.android.com/apk/res/android">
+    <ImageView
+        android:importantForAccessibility="no"
+        android:id="@+id/hold_0"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitCenter" />
+    <ImageView
+        android:importantForAccessibility="no"
+        android:id="@+id/hold_1"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitCenter" />
+    <ImageView
+        android:importantForAccessibility="no"
+        android:id="@+id/hold_2"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitCenter" />
+    <ImageView
+        android:importantForAccessibility="no"
+        android:id="@+id/hold_3"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitCenter" />
+    <ImageView
+        android:importantForAccessibility="no"
+        android:id="@+id/hold_4"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitCenter" />
+    <ImageView
+        android:importantForAccessibility="no"
+        android:id="@+id/hold_5"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitCenter" />
+    <ImageView
+        android:importantForAccessibility="no"
+        android:id="@+id/hold_6"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitCenter" />
+    <ImageView
+        android:importantForAccessibility="no"
+        android:id="@+id/hold_7"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitCenter" />
+    <ImageView
+        android:importantForAccessibility="no"
+        android:id="@+id/hold_8"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitCenter" />
+    <ImageView
+        android:importantForAccessibility="no"
+        android:id="@+id/hold_9"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitCenter" />
+    <ImageView
+        android:importantForAccessibility="no"
+        android:id="@+id/hold_10"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitCenter" />
+    <ImageView
+        android:importantForAccessibility="no"
+        android:id="@+id/hold_11"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitCenter" />
+</merge>

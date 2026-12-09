@@ -1,0 +1,21 @@
+<resources>
+    <string name="app_name">Dot Weather</string>
+    <string name="widget_name">Dot Weather</string>
+    <string name="widget_description">Current weather on a hardware-inspired dot-matrix display.</string>
+    <string name="widget_loading">Loading weather…</string>
+    <string name="city_menu_label">%1$s  ▾</string>
+    <string name="status_updating">Updating…</string>
+    <string name="status_unavailable">Unavailable</string>
+    <string name="status_saved">Offline · saved</string>
+    <string name="status_updated">Updated %1$s</string>
+    <string name="compact_details">City and condition</string>
+    <string name="idle_animation">Idle animation</string>
+    <string name="forecast_readout">%1$s / %2$s</string>
+    <string name="explorer_mode">Explorer mode</string>
+    <string name="vibration">Vibration</string>
+    <string name="clock_description">Local time and weather for your selected city.</string>
+    <string name="clock_wide">Dot Weather · Panel</string>
+    <string name="clock_tile">Dot Weather · Sculpt</string>
+    <string name="automatic_clock_colors">Match app weather colors</string>
+    <string name="clock_metrics">Show humidity and wind</string>
+</resources>

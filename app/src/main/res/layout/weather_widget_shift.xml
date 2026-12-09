@@ -1,0 +1,24 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:clipToPadding="false">
+    <ImageView
+        android:id="@+id/widget_image"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitCenter"
+        android:importantForAccessibility="no"
+        android:src="@drawable/widget_preview" />
+    <ViewFlipper
+        android:id="@+id/widget_frames"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:autoStart="true"
+        android:animateFirstView="false"
+        android:flipInterval="40"
+        android:importantForAccessibility="noHideDescendants">
+        <include layout="@layout/weather_frames" />
+        <include layout="@layout/weather_hold_frames" />
+    </ViewFlipper>
+    <include layout="@layout/weather_widget_touch" />
+</FrameLayout>

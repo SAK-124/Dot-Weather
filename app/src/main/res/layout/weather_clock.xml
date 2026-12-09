@@ -1,0 +1,16 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools" tools:ignore="MergeRootFrame"
+    android:id="@+id/clock_panel" android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/clock_print" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:contentDescription="@null" android:scaleType="fitXY" />
+    <TextClock android:id="@+id/clock_time" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:gravity="top|left" android:includeFontPadding="false" android:fontFamily="sans-serif-black" android:textStyle="bold" android:letterSpacing="-0.035"
+        android:singleLine="true" android:format12Hour="h:mm a" android:format24Hour="HH:mm" android:textColor="#181818" />
+    <ImageView android:id="@+id/clock_ink" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:contentDescription="@null" android:scaleType="fitXY" />
+    <FrameLayout android:id="@+id/clock_hit_bounds" android:layout_width="match_parent"
+        android:layout_height="match_parent" android:importantForAccessibility="no">
+        <FrameLayout android:id="@+id/clock_art_tap" android:layout_width="match_parent"
+            android:layout_height="match_parent" android:focusable="true" />
+    </FrameLayout>
+</FrameLayout>

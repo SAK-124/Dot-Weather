@@ -1,0 +1,10 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+    <include layout="@layout/weather_clock" />
+    <ViewFlipper android:importantForAccessibility="noHideDescendants" android:id="@id/widget_frames" android:layout_width="match_parent"
+            android:layout_height="match_parent" android:autoStart="true"
+            android:animateFirstView="false" android:flipInterval="40">
+            <include layout="@layout/clock_frames" />
+            <include layout="@layout/clock_hold_frames" />
+        </ViewFlipper>
+</FrameLayout>

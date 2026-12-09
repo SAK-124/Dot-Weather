@@ -1,0 +1,16 @@
+.gradle/
+.idea/
+local.properties
+**/build/
+.DS_Store
+
+# Local signing material and generated release packages
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+key.properties
+keystore.properties
+*.apk
+*.aab
