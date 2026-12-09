@@ -19,6 +19,7 @@ import java.util.Map;
 public final class WeatherWidget extends AppWidgetProvider {
     static final String OPEN_CITY = "com.dotweather.app.OPEN_CITY";
     private static final String SOLAR_CHANGE = "com.dotweather.app.SOLAR_CHANGE";
+    private static final String LEGACY_PINNED = "com.dotweather.app.LEGACY_PINNED";
     static final String PICK_LOCATION = "com.dotweather.app.PICK_LOCATION";
     static final String TAP_DISPLAY = "com.dotweather.app.TAP_DISPLAY";
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -101,6 +102,10 @@ public final class WeatherWidget extends AppWidgetProvider {
 
     @Override
     public void onReceive(Context context, Intent intent) {
+        if (LEGACY_PINNED.equals(intent.getAction())) {
+            applyPinnedFace(context, intent);
+            return;
+        }
         if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(intent.getAction()) || SOLAR_CHANGE.equals(intent.getAction())
                 || Intent.ACTION_TIME_CHANGED.equals(intent.getAction()) || Intent.ACTION_TIMEZONE_CHANGED.equals(intent.getAction())) {
             updateAll(context, false);
@@ -114,6 +119,31 @@ public final class WeatherWidget extends AppWidgetProvider {
         if (!isActive(context, id)) return;
 
         tapped(context, id, false, goAsync()::finish);
+    }
+
+    static PendingIntent legacyPinCallback(Context context, WidgetStyle style) {
+        Intent intent = new Intent(context, WeatherWidget.class)
+                .setAction(LEGACY_PINNED)
+                .setData(android.net.Uri.parse("dotweather://pin/" + style.face.name()))
+                .putExtra("face", style.face.name());
+        int flags = PendingIntent.FLAG_ONE_SHOT;
+        if (android.os.Build.VERSION.SDK_INT >= 31) flags |= PendingIntent.FLAG_MUTABLE;
+        return PendingIntent.getBroadcast(context, 0, intent, flags);
+    }
+
+    private static void applyPinnedFace(Context context, Intent intent) {
+        int id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID);
+        android.appwidget.AppWidgetProviderInfo info = AppWidgetManager.getInstance(context).getAppWidgetInfo(id);
+        if (info == null || !info.provider.equals(new ComponentName(context, WeatherWidget.class))) return;
+        String face = intent.getStringExtra("face");
+        for (WidgetStyle style : WidgetStyle.legacyStyles()) {
+            if (!style.face.name().equals(face)) continue;
+            WeatherData data = new WeatherData(context);
+            data.defaultLegacyStyle();
+            data.setLegacyStyle(id, style);
+            render(context, id);
+            return;
+        }
     }
 
     static void tapped(Context context, int id, boolean clock, Runnable finish) {
@@ -314,7 +344,7 @@ public final class WeatherWidget extends AppWidgetProvider {
 
     static void render(Context context, int id, boolean clock) {
         WeatherData data = new WeatherData(context);
-        if (!clock) data.applyWidgetTemplate(id, WeatherData.TEMPLATE_WEATHER, false);
+        if (!clock) data.initializeLegacyWidget(id);
         Readout next = Readout.load(data, id);
         Bound previous = BOUND.get(id);
         int width = bitmapWidth(context, id);

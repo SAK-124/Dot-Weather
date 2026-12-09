@@ -33,13 +33,7 @@ final class WeatherData {
     record Reading(Forecast forecast, boolean failed) {}
 
     enum Face {
-        GLASS("Glass"), SOLID("Solid"), COMPACT("Compact");
-
-        final String label;
-
-        Face(String label) {
-            this.label = label;
-        }
+        GLASS, SOLID, COMPACT
     }
 
     enum TapAction { NEXT_CITY, REFRESH }
@@ -162,9 +156,7 @@ final class WeatherData {
 
     private static String displayWidgetKey(int id, String key) { return "display_" + key + "_" + id; }
 
-    static final int TEMPLATE_WEATHER = -3101;
-    static final int TEMPLATE_PANEL = -3102;
-    static final int TEMPLATE_SCULPT = -3103;
+    private static final int OLD_WEATHER_TEMPLATE = -3101;
 
     private static final String[] WIDGET_DISPLAY_KEYS = {
             "face", "fahrenheit", "tap", "accent", "lit", "unlit", "lens", "temperature", "compact", "experimental"
@@ -174,7 +166,7 @@ final class WeatherData {
         for (String key : WIDGET_DISPLAY_KEYS) edit.remove(displayWidgetKey(id, key));
     }
 
-    void copyWidgetSettings(SharedPreferences.Editor edit, int from, int to) {
+    private void copyWidgetSettings(SharedPreferences.Editor edit, int from, int to) {
         for (String key : WIDGET_DISPLAY_KEYS) {
             String source = displayWidgetKey(from, key);
             if (!preferences.contains(source)) continue;
@@ -187,30 +179,68 @@ final class WeatherData {
         }
     }
 
-    void applyWidgetTemplate(int widgetId, int templateId, boolean clock) {
+    WidgetStyle defaultLegacyStyle() {
+        // The old editor saved one legacy style. Keep those settings with its face.
+        WidgetStyle style = WidgetStyle.legacy(Face.valueOf(preferences.getString(
+                displayWidgetKey(OLD_WEATHER_TEMPLATE, "face"), display().face().name())));
+        if (!preferences.getBoolean("legacy_styles_split", false)) {
+            SharedPreferences.Editor edit = preferences.edit();
+            copyWidgetSettings(edit, OLD_WEATHER_TEMPLATE, style.settingsId);
+            edit.putBoolean("legacy_styles_split", true).apply();
+        }
+        return style;
+    }
+
+    void initializeLegacyWidget(int widgetId) {
+        if (!preferences.getBoolean("widget_template_applied_" + widgetId, false))
+            initializeWidget(widgetId, defaultLegacyStyle());
+    }
+
+    void initializeWidget(int widgetId, WidgetStyle style) {
         String marker = "widget_template_applied_" + widgetId;
         if (preferences.getBoolean(marker, false)) return;
-        boolean hasInstanceSettings = false;
+        SharedPreferences.Editor edit = preferences.edit();
+        if (!hasWidgetSettings(widgetId, style.clock())) writeStyle(edit, widgetId, style);
+        edit.putBoolean(marker, true).apply();
+    }
+
+    private boolean hasWidgetSettings(int id, boolean clock) {
+        for (String key : WIDGET_DISPLAY_KEYS)
+            if (preferences.contains(displayWidgetKey(id, key))) return true;
         if (clock) {
             for (String key : new String[]{"auto", "metrics", "angular"})
-                hasInstanceSettings |= preferences.contains(clockWidgetKey(widgetId, key));
+                if (preferences.contains(clockWidgetKey(id, key))) return true;
             for (ClockInk part : ClockInk.values())
-                hasInstanceSettings |= preferences.contains(clockWidgetKey(widgetId, part.name()));
-            hasInstanceSettings |= preferences.contains(displayWidgetKey(widgetId, "tap"));
-        } else {
-            for (String key : WIDGET_DISPLAY_KEYS)
-                hasInstanceSettings |= preferences.contains(displayWidgetKey(widgetId, key));
+                if (preferences.contains(clockWidgetKey(id, part.name()))) return true;
         }
+        return false;
+    }
+
+    void updateWidgetStyle(WidgetStyle style, int[] widgetIds) {
         SharedPreferences.Editor edit = preferences.edit();
-        if (!hasInstanceSettings) {
-            if (clock) {
-                copyClockSettings(edit, templateId, widgetId);
-                String sourceTap = displayWidgetKey(templateId, "tap");
-                if (preferences.contains(sourceTap))
-                    edit.putString(displayWidgetKey(widgetId, "tap"), preferences.getString(sourceTap, TapAction.NEXT_CITY.name()));
-            } else copyWidgetSettings(edit, templateId, widgetId);
+        for (int id : widgetIds) {
+            if (style.clock() || display(id).face() == style.face) writeStyle(edit, id, style);
         }
-        edit.putBoolean(marker, true).apply();
+        edit.apply();
+    }
+
+    void setLegacyStyle(int widgetId, WidgetStyle style) {
+        SharedPreferences.Editor edit = preferences.edit();
+        writeStyle(edit, widgetId, style);
+        edit.apply();
+    }
+
+    private void writeStyle(SharedPreferences.Editor edit, int id, WidgetStyle style) {
+        // Leave the widget's location in place when replacing its appearance.
+        forgetDisplaySettings(edit, id);
+        copyWidgetSettings(edit, style.settingsId, id);
+        if (style.clock()) {
+            forgetClockSettings(edit, id);
+            copyClockSettings(edit, style.settingsId, id);
+        } else {
+            edit.putString(displayWidgetKey(id, "face"), style.face.name());
+        }
+        edit.putBoolean("widget_template_applied_" + id, true);
     }
 
     private static void forgetClockSettings(SharedPreferences.Editor edit, int widgetId) {
@@ -362,20 +392,17 @@ final class WeatherData {
     Display display(int widgetId) {
         Display base = display();
         Face face = Face.valueOf(preferences.getString(displayWidgetKey(widgetId, "face"), base.face().name()));
+        if (widgetId < 0) face = WidgetStyle.faceForSettings(widgetId, face);
         return new Display(face,
                 preferences.getBoolean(displayWidgetKey(widgetId, "fahrenheit"), base.fahrenheit()),
                 TapAction.valueOf(preferences.getString(displayWidgetKey(widgetId, "tap"), base.tapAction().name())),
-                preferences.getInt(displayWidgetKey(widgetId, "accent"), base.accent()),
-                preferences.getInt(displayWidgetKey(widgetId, "lit"), base.lit()),
-                preferences.getInt(displayWidgetKey(widgetId, "unlit"), base.unlit()),
-                preferences.getInt(displayWidgetKey(widgetId, "lens"), base.lens()),
-                preferences.getInt(displayWidgetKey(widgetId, "temperature"), base.temperatureInk()),
+                preferences.getInt(displayWidgetKey(widgetId, "accent"), color(face, ColorPart.ACCENT)),
+                preferences.getInt(displayWidgetKey(widgetId, "lit"), color(face, ColorPart.LIT)),
+                preferences.getInt(displayWidgetKey(widgetId, "unlit"), color(face, ColorPart.UNLIT)),
+                preferences.getInt(displayWidgetKey(widgetId, "lens"), color(face, ColorPart.LENS)),
+                preferences.getInt(displayWidgetKey(widgetId, "temperature"), color(face, ColorPart.TEMPERATURE)),
                 preferences.getBoolean(displayWidgetKey(widgetId, "compact"), base.compactDetails()),
                 preferences.getBoolean(displayWidgetKey(widgetId, "experimental"), base.experimental()));
-    }
-
-    void setWidgetFace(int id, Face value) {
-        preferences.edit().putString(displayWidgetKey(id, "face"), value.name()).apply();
     }
 
     void setWidgetFahrenheit(int id, boolean value) {
@@ -411,32 +438,12 @@ final class WeatherData {
         edit.apply();
     }
 
-    void setExperimental(boolean enabled) {
-        preferences.edit().putBoolean("experimental_idle", enabled).apply();
-    }
-
-    void setCompactDetails(boolean show) {
-        preferences.edit().putBoolean("compact_details", show).apply();
-    }
-
-    void setFace(Face face) {
-        preferences.edit().putString("face", face.name()).apply();
-    }
-
     void setFahrenheit(boolean fahrenheit) {
         preferences.edit().putBoolean("fahrenheit", fahrenheit).apply();
     }
 
-    void setTapAction(TapAction action) {
-        preferences.edit().putString("tap_action", action.name()).apply();
-    }
-
     private int color(Face face, ColorPart part) {
         return preferences.getInt(colorKey(face, part), part.defaultFor(face));
-    }
-
-    void setColor(Face face, ColorPart part, int color) {
-        preferences.edit().putInt(colorKey(face, part), color).apply();
     }
 
     private static String colorKey(Face face, ColorPart part) {

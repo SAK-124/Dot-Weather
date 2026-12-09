@@ -2,6 +2,7 @@ package com.dotweather.app;
 
 import android.app.Activity;
 import android.app.Dialog;
+import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
 import android.content.ComponentName;
 import android.content.Intent;
@@ -54,7 +55,6 @@ public final class MainActivity extends Activity {
     private java.time.LocalDate selectedDate;
     private android.window.OnBackInvokedCallback detailBack;
 
-    private int settingsTab;
     private final android.os.Handler solarClock = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable sunriseOrSunset = () -> {
         this.reading = this.data.reading(this.city);
@@ -105,7 +105,7 @@ public final class MainActivity extends Activity {
         if (!AppWidgetManager.ACTION_APPWIDGET_CONFIGURE.equals(intent.getAction())) return;
         int id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID);
         intent.setAction(null);
-        if (WeatherWidget.isActive(this, id)) showWidgetSettings(id, true);
+        if (WeatherWidget.isActive(this, id)) showWidgetSettings(id);
         else {
             setResult(RESULT_CANCELED);
             finish();
@@ -405,65 +405,150 @@ public final class MainActivity extends Activity {
 
     private void pinWidget() {
         new android.app.AlertDialog.Builder(this).setTitle("Add to home screen")
-                .setItems(new String[]{"Sculpt clock · abstract","Panel clock · rectangle","Weather display · glass"},(dialog,which)->
-                        pin(which==0?TileClock.class:which==1?WeatherClock.class:WeatherWidget.class)).show();
+                .setItems(new String[]{"Sculpt clock", "Panel clock", "Legacy weather card"}, (dialog, which) -> {
+                    if (which == 0) pin(WidgetStyle.SCULPT);
+                    else if (which == 1) pin(WidgetStyle.PANEL);
+                    else new android.app.AlertDialog.Builder(this)
+                                .setTitle("Legacy weather card")
+                                .setItems(legacyStyleNames(), (picker, index) -> pin(WidgetStyle.legacyStyles().get(index)))
+                                .show();
+                }).show();
     }
-    private void pin(Class<?> provider) {
+
+    private void pin(WidgetStyle style) {
         AppWidgetManager manager = AppWidgetManager.getInstance(this);
+        PendingIntent pinned = style.clock() ? null : WeatherWidget.legacyPinCallback(this, style);
         if (!manager.isRequestPinAppWidgetSupported()
-                || !manager.requestPinAppWidget(new ComponentName(this, provider), null, null)) {
+                || !manager.requestPinAppWidget(new ComponentName(this, style.provider), null, pinned)) {
+            if (pinned != null) pinned.cancel();
             Toast.makeText(this, "Long-press your home screen and choose Dot Weather from Widgets.", Toast.LENGTH_LONG).show();
         }
     }
 
     private void showDisplaySettings() {
-        BottomSheet sheet = new BottomSheet(this, "Settings", PAPER, INK, LINE, MEDIUM);
-        settingsTab = 0;
-        sheet.fixedContentHeight(.54f);
-        LinearLayout controls = column();
-        sheet.body.addView(controls, fillWrap());
-        populateSettings(controls);
-        sheet.open();
+        new SettingsView().open();
     }
 
-    private void populateSettings(LinearLayout controls) {
-        controls.removeAllViews();
-        controls.addView(segments(new String[]{"Weather app", "Widgets"}, settingsTab, index -> {
-            settingsTab = index;
-            populateSettings(controls);
-        }), fillWrap());
-        controls.addView(section(settingsTab == 0 ? "APP PREFERENCES" : "HOME SCREEN WIDGETS"), fillWrap());
-        if (settingsTab == 0) populateAppSettings(controls);
-        else populateWidgetList(controls);
+    private final class SettingsView {
+        final BottomSheet sheet = new BottomSheet(MainActivity.this, "Settings", PAPER, INK, LINE, MEDIUM);
+        final LinearLayout tabs = row();
+        final LinearLayout content = column();
+        boolean widgets;
+        boolean legacyExpanded;
+
+        void open() {
+            data.defaultLegacyStyle();
+            sheet.fixedContentHeight(.51f);
+            sheet.pinAboveScroll(tabs);
+            sheet.body.addView(content, fillWrap());
+            showTab(false);
+            sheet.open();
+        }
+
+        private void showTab(boolean showWidgets) {
+            widgets = showWidgets;
+            tabs.removeAllViews();
+            addTab("App", false);
+            addTab("Widgets", true);
+            refresh();
+            sheet.scroll.scrollTo(0, 0);
+        }
+
+        private void addTab(String title, boolean widgetTab) {
+            boolean selected = widgets == widgetTab;
+            LinearLayout tab = column();
+            TextView name = label(title, 15, selected ? INK : MUTED, selected ? MEDIUM : null);
+            name.setGravity(Gravity.CENTER);
+            tab.addView(name, new LinearLayout.LayoutParams(-1, dp(42)));
+            View indicator = new View(MainActivity.this);
+            indicator.setBackgroundColor(selected ? RUST : LINE);
+            tab.addView(indicator, new LinearLayout.LayoutParams(-1, dp(selected ? 2 : 1)));
+            tab.setSelected(selected);
+            tab.setFocusable(true);
+            TouchFeedback.onClick(tab, view -> showTab(widgetTab));
+            tabs.addView(tab, weighted(1));
+        }
+
+        private void refresh() {
+            content.removeAllViews();
+            if (widgets) populateWidgets();
+            else populateAppSettings(content, this::refresh);
+        }
+
+        private void populateWidgets() {
+            settingsHeading(content, "Clock widgets");
+            LinearLayout clocks = row();
+            clocks.setGravity(Gravity.TOP);
+            for (WidgetStyle style : new WidgetStyle[]{WidgetStyle.SCULPT, WidgetStyle.PANEL}) {
+                LinearLayout.LayoutParams slot = weighted(1);
+                if (style == WidgetStyle.PANEL) slot.leftMargin = dp(10);
+                clocks.addView(widgetCard(style, 99, () -> edit(style)), slot);
+            }
+            content.addView(clocks, fillWrap());
+            rule(content, 17, 2);
+            LinearLayout legacy = row();
+            legacy.setMinimumHeight(dp(47));
+            legacy.addView(label("Legacy", 17, INK, MEDIUM), weighted(1));
+            legacy.addView(label(legacyExpanded ? "▴" : "▾", 18, MUTED, null));
+            legacy.setContentDescription(legacyExpanded ? "Collapse Legacy" : "Expand Legacy");
+            TouchFeedback.onClick(legacy, view -> {
+                legacyExpanded = !legacyExpanded;
+                refresh();
+            });
+            content.addView(legacy, fillWrap());
+            if (!legacyExpanded) return;
+
+            TextView tribute = label("Dot Weather started with this widget.", 13, MUTED, null);
+            tribute.setPadding(0, 0, 0, dp(12));
+            content.addView(tribute, fillWrap());
+            for (WidgetStyle style : WidgetStyle.legacyStyles()) {
+                LinearLayout.LayoutParams card = fillWrap();
+                card.bottomMargin = dp(12);
+                content.addView(widgetCard(style, 118, () -> edit(style)), card);
+            }
+        }
+
+        private void edit(WidgetStyle style) {
+            int scrollY = sheet.scroll.getScrollY();
+            showWidgetEditor(style, AppWidgetManager.INVALID_APPWIDGET_ID).dialog
+                    .setOnDismissListener(dialog -> {
+                        refresh();
+                        sheet.scroll.post(() -> sheet.scroll.scrollTo(0, scrollY));
+                    });
+        }
     }
 
-    private void populateAppSettings(LinearLayout controls) {
-        WeatherData.Display display = data.display();
-        controls.addView(label("Temperature units", 14, INK, null), fillWrap());
-        TextView unitHint = label("Default units for the app and new widgets.", 11.5f, MUTED, null);
-        unitHint.setPadding(0, dp(3), 0, dp(9));
-        controls.addView(unitHint, fillWrap());
+    private void populateAppSettings(LinearLayout controls, Runnable refreshControls) {
+        settingsHeading(controls, "Temperature");
         controls.addView(previewChoices(
                 new View[]{unitPreview("°C"), unitPreview("°F")},
-                new String[]{"Celsius", "Fahrenheit"}, display.fahrenheit() ? 1 : 0, index -> {
+                new String[]{"Celsius", "Fahrenheit"}, data.display().fahrenheit() ? 1 : 0, index -> {
             data.setFahrenheit(index == 1);
             showReading();
             WeatherWidget.updateAll(this, false);
-            populateSettings(controls);
+            refreshControls.run();
         }), fillWrap());
-        controls.addView(section("APP ICON"), fillWrap());
-        controls.addView(label("Choose a light or dark launcher icon.", 11.5f, MUTED, null), fillWrap());
+
+        rule(controls, 11, 0);
+        settingsHeading(controls, "App icon");
         controls.addView(previewChoices(
                 new View[]{launcherPreview(R.drawable.launcher_light, Color.WHITE, "Light app icon preview"),
                         launcherPreview(R.drawable.launcher_black, Color.BLACK, "Dark app icon preview")},
                 new String[]{"Light", "Dark"}, data.blackAppIcon() ? 1 : 0, index -> {
-            boolean black = index == 1;
-            data.setBlackAppIcon(black);
-            applyLauncherIcon(black);
-            populateSettings(controls);
+            data.setBlackAppIcon(index == 1);
+            applyLauncherIcon(index == 1);
+            refreshControls.run();
         }), fillWrap());
-        controls.addView(section("EXPLORER MODE"), fillWrap());
-        controls.addView(switchRow("Explore weather", "Preview every condition in the weather app.", explorer,
+
+        rule(controls, 12, 4);
+        controls.addView(switchRow("Vibration", "Feedback when you tap.", data.haptics(), (button, enabled) -> {
+            data.setHaptics(enabled);
+            if (enabled) TouchFeedback.tick(button);
+        }), fillWrap());
+
+        rule(controls, 4, 0);
+        settingsHeading(controls, "Experimental");
+        controls.addView(switchRow("Explorer mode", "Try any weather condition.", explorer,
                 (button, enabled) -> {
                     TouchFeedback.tick(button);
                     explorer = enabled;
@@ -473,292 +558,228 @@ public final class MainActivity extends Activity {
                     updating = false;
                     showReading();
                     WeatherWidget.updateAll(this, false);
-                    populateSettings(controls);
                     if (!enabled) {
                         refresh(false);
                         WeatherWidget.requestMissingReadings(this);
                     }
                 }), fillWrap());
-        controls.addView(section("FEEDBACK"), fillWrap());
-        controls.addView(switchRow("Vibration", "Haptic feedback for controls and weather changes.", data.haptics(),
-                (button, enabled) -> {
-                    data.setHaptics(enabled);
-                    if (enabled) TouchFeedback.tick(button);
-                    populateSettings(controls);
-                }), fillWrap());
-        controls.addView(section("ABOUT"), fillWrap());
-        controls.addView(label("Dot Weather  " + versionName(), 13, INK, null), fillWrap());
-        TextView credit = label("Forecast data by Open-Meteo", 11, MUTED, null);
-        credit.setPadding(0, dp(4), 0, dp(4));
+
+        TextView credit = label("Dot Weather " + versionName() + " · Forecasts by Open-Meteo", 12, MUTED, null);
+        credit.setPadding(0, dp(16), 0, 0);
         controls.addView(credit, fillWrap());
-        controls.addView(section("EXPERIMENTAL"), fillWrap());
-        TextView experimentalHint = label(
-                "Widget defaults; each widget can override these.", 11.5f, MUTED, null);
-        experimentalHint.setPadding(0, 0, 0, dp(3));
-        controls.addView(experimentalHint, fillWrap());
-        controls.addView(label("When a widget is tapped", 13, INK, null), fillWrap());
-        controls.addView(actionChoices(explorer ? "Next weather" : "Next city", display.tapAction().ordinal(), index -> {
-            data.setTapAction(WeatherData.TapAction.values()[index]);
-            WeatherWidget.updateAll(this, false);
-            populateSettings(controls);
-        }), fillWrap());
-        controls.addView(switchRow("Idle animation", "Let animated weather art move while it rests.",
-                display.experimental(), (button, enabled) -> {
-                    data.setExperimental(enabled);
-                    WeatherWidget.updateAll(this, false);
-                    populateSettings(controls);
-                }), fillWrap());
     }
 
-    private void populateWidgetList(LinearLayout controls) {
-        TextView hint = label("Choose a style and set its starting look before adding it. New widgets inherit these choices.",
-                11.5f, MUTED, null);
-        hint.setPadding(0, 0, 0, dp(9));
-        controls.addView(hint, fillWrap());
-        addWidgetTemplate(controls, "Sculpt clock", "Abstract shape", WeatherData.TEMPLATE_SCULPT, true, true);
-        addWidgetTemplate(controls, "Panel clock", "Rectangle", WeatherData.TEMPLATE_PANEL, true, false);
-        addWidgetTemplate(controls, "Weather display", "Glassy weather card", WeatherData.TEMPLATE_WEATHER, false, false);
-        rule(controls, dp(9), dp(5));
-        controls.addView(section("ON YOUR HOME SCREEN"), fillWrap());
-        int count = 0;
-        count += addWidgetSection(controls, "Sculpt clock", TileClock.class, true);
-        count += addWidgetSection(controls, "Panel clock", WeatherClock.class, true);
-        count += addWidgetSection(controls, "Weather display", WeatherWidget.class, false);
-        if (count == 0) {
-            TextView empty = label("No widgets are on your Home screen yet. Customize a style above, then add it from the Home screen.", 12.5f, MUTED, null);
-            empty.setPadding(0, dp(5), 0, 0);
-            controls.addView(empty, fillWrap());
-        }
-        if (count > 0) {
-            TextView activeHint = label("Tap a preview to edit that widget. You can also use its Home screen menu.", 11.5f, MUTED, null);
-            activeHint.setPadding(0, dp(10), 0, 0);
-            controls.addView(activeHint, fillWrap());
-        }
-    }
-
-    private void addWidgetTemplate(LinearLayout controls, String title, String subtitle, int templateId,
-            boolean clock, boolean sculpted) {
+    private LinearLayout widgetCard(WidgetStyle style, int height, Runnable open) {
         LinearLayout item = column();
-        item.setPadding(dp(10), dp(8), dp(10), dp(9));
-        item.setBackground(touchSurface(SURFACE, LINE, 10));
-        ImageView preview = previewImage(templateId, clock, sculpted, dp(128));
-        item.addView(preview, fillWrap());
-        TextView name = label(title, 14, INK, null);
-        name.setPadding(0, dp(7), 0, dp(1));
-        item.addView(name, fillWrap());
-        item.addView(label(subtitle + " · customize before adding", 11.5f, MUTED, null), fillWrap());
-        item.setContentDescription("Customize default " + title.toLowerCase(Locale.ROOT));
-        TouchFeedback.onClick(item, view -> showWidgetTemplateSettings(templateId, clock, sculpted, title));
-        LinearLayout.LayoutParams card = fillWrap();
-        card.bottomMargin = dp(8);
-        controls.addView(item, card);
-    }
-
-    private int addWidgetSection(LinearLayout controls, String title, Class<?> provider, boolean clock) {
-        int[] ids = AppWidgetManager.getInstance(this).getAppWidgetIds(new ComponentName(this, provider));
-        if (ids.length == 0) return 0;
-        for (int id : ids) {
-            LinearLayout item = column();
-            item.setPadding(dp(10), dp(8), dp(10), dp(9));
-            item.setBackground(touchSurface(SURFACE, LINE, 10));
-            WeatherData.City widgetCity = clock ? data.clockCity(id) : data.widgetCity(id);
-            ImageView preview = previewImage(id, clock, provider == TileClock.class, dp(128));
-            item.addView(preview, fillWrap());
-            TextView name = label(title, 14, INK, null);
-            name.setPadding(0, dp(7), 0, dp(2));
-            item.addView(name, fillWrap());
-            item.addView(label(widgetCity.name(), 11.5f, MUTED, null), fillWrap());
-            item.setContentDescription("Customize " + title.toLowerCase(Locale.ROOT) + " for " + widgetCity.name());
-            TouchFeedback.onClick(item, view -> showWidgetSettings(id));
-            LinearLayout.LayoutParams card = fillWrap();
-            card.bottomMargin = dp(9);
-            controls.addView(item, card);
+        item.setPadding(dp(7), dp(7), dp(7), dp(8));
+        item.setBackground(touchSurface(SURFACE, Color.TRANSPARENT, 8));
+        item.addView(previewImage(style, height));
+        TextView title = label(style.title, 14, INK, MEDIUM);
+        title.setPadding(dp(4), dp(6), dp(4), dp(1));
+        item.addView(title, fillWrap());
+        if (style.shape != null) {
+            TextView shape = label(style.shape, 12, MUTED, null);
+            shape.setPadding(dp(4), 0, dp(4), 0);
+            item.addView(shape, fillWrap());
         }
-        return ids.length;
+        item.setContentDescription(style.title + (style.shape == null ? "" : ", " + style.shape));
+        item.setFocusable(true);
+        TouchFeedback.onClick(item, view -> open.run());
+        return item;
     }
 
     private void showWidgetSettings(int id) {
-        showWidgetSettings(id, false);
-    }
-
-    private void showWidgetSettings(int id, boolean configurationFlow) {
         AppWidgetManager manager = AppWidgetManager.getInstance(this);
         android.appwidget.AppWidgetProviderInfo info = manager.getAppWidgetInfo(id);
-        if (info == null) return;
-        boolean clock = !info.provider.getClassName().equals(WeatherWidget.class.getName());
-        boolean sculpted = info.provider.getClassName().equals(TileClock.class.getName());
-        showWidgetEditor(id, clock, sculpted, clock ? sculpted ? "Sculpt clock" : "Panel clock" : "Weather display",
-                configurationFlow, false);
-    }
-
-    private void showWidgetTemplateSettings(int templateId, boolean clock, boolean sculpted, String title) {
-        showWidgetEditor(templateId, clock, sculpted, title, false, true);
-    }
-
-    private void showWidgetEditor(int id, boolean clock, boolean sculpted, String title,
-            boolean configurationFlow, boolean template) {
-        BottomSheet sheet = new BottomSheet(this, template ? title + " defaults" : clock ? "Clock widget" : "Weather widget", PAPER, INK, LINE, MEDIUM);
-        sheet.fixedContentHeight(.54f);
-        LinearLayout content = column();
-        sheet.body.addView(content, fillWrap());
-        if (template) {
-            TextView defaultsHint = label("Live preview · saved as the starting style for new widgets", 11.5f, MUTED, null);
-            defaultsHint.setPadding(0, 0, 0, dp(5));
-            content.addView(defaultsHint, fillWrap());
+        if (info == null) {
+            setResult(RESULT_CANCELED);
+            finish();
+            return;
         }
-        ImageView preview = previewImage(id, clock, sculpted, dp(154));
-        TextView previewLabel = section("LIVE PREVIEW");
-        previewLabel.setPadding(0, dp(2), 0, dp(5));
-        content.addView(previewLabel, fillWrap());
-        content.addView(preview, fillWrap());
-        LinearLayout controls = column();
-        content.addView(controls, fillWrap());
-        if (configurationFlow) {
+        String provider = info.provider.getClassName();
+        if (provider.equals(TileClock.class.getName())) showWidgetEditor(WidgetStyle.SCULPT, id);
+        else if (provider.equals(WeatherClock.class.getName())) showWidgetEditor(WidgetStyle.PANEL, id);
+        else if (provider.equals(WeatherWidget.class.getName())) chooseLegacyStyle(id);
+        else {
+            setResult(RESULT_CANCELED);
+            finish();
+        }
+    }
+
+    private void chooseLegacyStyle(int widgetId) {
+        data.initializeLegacyWidget(widgetId);
+        List<WidgetStyle> styles = WidgetStyle.legacyStyles();
+        int selected = styles.indexOf(WidgetStyle.legacy(data.display(widgetId).face()));
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Legacy weather card")
+                .setSingleChoiceItems(legacyStyleNames(), selected, (dialog, which) -> {
+                    data.setLegacyStyle(widgetId, styles.get(which));
+                    WeatherWidget.render(this, widgetId);
+                    dialog.dismiss();
+                    completeWidgetSetup(widgetId);
+                })
+                .setNegativeButton("Cancel", (dialog, which) -> finish())
+                .setOnCancelListener(dialog -> finish())
+                .show();
+    }
+
+    private String[] legacyStyleNames() {
+        return WidgetStyle.legacyStyles().stream().map(style -> style.title).toArray(String[]::new);
+    }
+
+    private void completeWidgetSetup(int widgetId) {
+        setResult(RESULT_OK, new Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId));
+        finish();
+    }
+
+    private BottomSheet showWidgetEditor(WidgetStyle style, int configurationId) {
+        BottomSheet sheet = new BottomSheet(this, style.title, PAPER, INK, LINE, MEDIUM);
+        sheet.fixedContentHeight(.39f);
+        LinearLayout live = column();
+        ImageView preview = previewImage(style, 124);
+        live.addView(preview);
+        TextView hint = label("Updates every widget of this style.", 12, MUTED, null);
+        hint.setPadding(0, dp(7), 0, dp(7));
+        live.addView(hint, fillWrap());
+        sheet.pinAboveScroll(live);
+        if (configurationId != AppWidgetManager.INVALID_APPWIDGET_ID) {
             sheet.doneAction = () -> {
-                if (clock) WeatherClock.updateAll(this, false);
-                else WeatherWidget.render(this, id);
-                setResult(RESULT_OK, new Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id));
-                finish();
+                WeatherClock.updateAll(this, false);
+                completeWidgetSetup(configurationId);
             };
-            sheet.cancelAction = () -> {
-                setResult(RESULT_CANCELED);
-                finish();
-            };
+            sheet.cancelAction = this::finish;
         }
-        populateWidgetSettings(id, clock, sculpted, controls, preview, template);
+
+        LinearLayout controls = column();
+        sheet.body.addView(controls, fillWrap());
+        populateWidgetSettings(style, controls, preview);
         sheet.open();
+        return sheet;
     }
 
-    private ImageView previewImage(int id, boolean clock, boolean sculpted, int height) {
+    private ImageView previewImage(WidgetStyle style, int height) {
         ImageView image = new ImageView(this);
-        image.setAdjustViewBounds(false);
         image.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        image.setBackground(surface(0xFFF4F2EC, Color.TRANSPARENT, 7));
+        image.setBackground(surface(PAPER, Color.TRANSPARENT, 6));
         image.setPadding(dp(4), dp(4), dp(4), dp(4));
-        image.setImageBitmap(widgetPreview(id, clock, sculpted));
-        image.setContentDescription((clock ? sculpted ? "Sculpt clock" : "Panel clock" : "Weather display") + " preview");
-        image.setLayoutParams(new LinearLayout.LayoutParams(-1, height));
+        image.setImageBitmap(widgetPreview(style));
+        image.setContentDescription(style.title + " preview");
+        image.setLayoutParams(new LinearLayout.LayoutParams(-1, dp(height)));
         return image;
     }
 
-    private Bitmap widgetPreview(int id, boolean clock, boolean sculpted) {
-        return new WidgetPreviewRenderer(this, data).bitmap(id, clock, sculpted);
+    private Bitmap widgetPreview(WidgetStyle style) {
+        return new WidgetPreviewRenderer(this, data).bitmap(style.settingsId, style.clock(), style.sculpted());
     }
 
-    private void populateWidgetSettings(int id, boolean clock, boolean sculpted, LinearLayout controls,
-            ImageView preview, boolean template) {
+    private void populateWidgetSettings(WidgetStyle style, LinearLayout controls, ImageView preview) {
         controls.removeAllViews();
-        preview.setImageBitmap(widgetPreview(id, clock, sculpted));
+        int id = style.settingsId;
         Runnable changed = () -> {
-            if (!template) {
-                if (clock) WeatherClock.updateAll(this, false);
-                else WeatherWidget.render(this, id);
-            }
-            populateWidgetSettings(id, clock, sculpted, controls, preview, template);
+            int[] widgetIds = AppWidgetManager.getInstance(this).getAppWidgetIds(new ComponentName(this, style.provider));
+            data.updateWidgetStyle(style, widgetIds);
+            WeatherWidget.updateAll(this, false);
+            preview.setImageBitmap(widgetPreview(style));
+            populateWidgetSettings(style, controls, preview);
         };
-        if (clock) {
-            populateClockWidgetSettings(id, sculpted, controls, changed);
-            return;
-        }
+        if (style.clock()) populateClockWidgetSettings(style, controls, changed);
+        else populateLegacyWidgetSettings(style, controls, changed);
+
+        rule(controls, 8, 0);
+        settingsHeading(controls, "Experimental");
+        controls.addView(label("On tap", 14, INK, MEDIUM), fillWrap());
         WeatherData.Display display = data.display(id);
-        controls.addView(section("APPEARANCE"), fillWrap());
-        WeatherData.Face[] faces = WeatherData.Face.values();
-        String[] faceNames = new String[faces.length];
-        for (int i = 0; i < faces.length; i++) faceNames[i] = faces[i].label;
-        controls.addView(segments(faceNames, display.face().ordinal(), index -> {
-            data.setWidgetFace(id, faces[index]);
+        controls.addView(actionChoices(explorer ? "Next weather" : "Next city", display.tapAction().ordinal(), index -> {
+            data.setWidgetTapAction(id, WeatherData.TapAction.values()[index]);
             changed.run();
         }), fillWrap());
-        if (display.face() == WeatherData.Face.COMPACT) {
-            controls.addView(switchRow("Show city and condition", "Add a short location line below the temperature.",
-                    display.compactDetails(), (button, value) -> {
-                        data.setWidgetCompactDetails(id, value);
+        if (!style.clock()) {
+            controls.addView(switchRow("Idle animation", "Keep the weather art moving.", display.experimental(),
+                    (button, value) -> {
+                        data.setWidgetExperimental(id, value);
                         changed.run();
                     }), fillWrap());
         }
-        controls.addView(section("COLORS"), fillWrap());
-        for (WeatherData.ColorPart part : WeatherData.ColorPart.values()) {
-            if (part == WeatherData.ColorPart.TEMPERATURE && display.face() != WeatherData.Face.COMPACT) continue;
-            controls.addView(widgetColorRow(part.label, display.color(part), part.defaultFor(display.face()),
-                    value -> data.setWidgetColor(id, part, value), changed), fillWrap());
-            rule(controls, 0, 0);
-        }
-        controls.addView(section("TEMPERATURE"), fillWrap());
+
+        TextView reset = label("Reset style", 14, RUST, MEDIUM);
+        reset.setGravity(Gravity.CENTER_VERTICAL);
+        reset.setMinimumHeight(dp(46));
+        TouchFeedback.onClick(reset, view -> {
+            data.resetWidgetDisplay(id);
+            if (style.clock()) data.resetClockSettings(id);
+            changed.run();
+        });
+        controls.addView(reset, fillWrap());
+    }
+
+    private void populateLegacyWidgetSettings(WidgetStyle style, LinearLayout controls, Runnable changed) {
+        int id = style.settingsId;
+        WeatherData.Display display = data.display(id);
+        settingsHeading(controls, "Temperature");
         controls.addView(previewChoices(
                 new View[]{unitPreview("°C"), unitPreview("°F")},
                 new String[]{"Celsius", "Fahrenheit"}, display.fahrenheit() ? 1 : 0, index -> {
             data.setWidgetFahrenheit(id, index == 1);
             changed.run();
         }), fillWrap());
-        controls.addView(section("RESET"), fillWrap());
-        TextView reset = label("Use app defaults", 14, INK, null);
-        reset.setGravity(Gravity.CENTER_VERTICAL);
-        reset.setMinimumHeight(dp(44));
-        TouchFeedback.onClick(reset, view -> {
-            data.resetWidgetDisplay(id);
-            changed.run();
-        });
-        controls.addView(reset, fillWrap());
-        controls.addView(section("EXPERIMENTAL"), fillWrap());
-        controls.addView(label("Tap action", 13, INK, null), fillWrap());
-        controls.addView(actionChoices(explorer ? "Next weather" : "Next city", display.tapAction().ordinal(), index -> {
-            data.setWidgetTapAction(id, WeatherData.TapAction.values()[index]);
-            changed.run();
-        }), fillWrap());
-        controls.addView(switchRow("Idle animation", "Let the display move while it rests.", display.experimental(),
-                (button, value) -> {
-                    data.setWidgetExperimental(id, value);
-                    changed.run();
-                }), fillWrap());
+        if (style == WidgetStyle.COMPACT) {
+            controls.addView(switchRow("City and condition", "Show both below the temperature.",
+                    display.compactDetails(), (button, value) -> {
+                        data.setWidgetCompactDetails(id, value);
+                        changed.run();
+                    }), fillWrap());
+        }
+        settingsHeading(controls, "Colors");
+        for (WeatherData.ColorPart part : WeatherData.ColorPart.values()) {
+            if (part == WeatherData.ColorPart.TEMPERATURE && style != WidgetStyle.COMPACT) continue;
+            controls.addView(widgetColorRow(part.label, display.color(part), part.defaultFor(style.face),
+                    value -> data.setWidgetColor(id, part, value), changed), fillWrap());
+            rule(controls, 0, 0);
+        }
     }
 
-    private void populateClockWidgetSettings(int id, boolean sculpted, LinearLayout controls, Runnable changed) {
-        controls.addView(section("STYLE"), fillWrap());
-        controls.addView(label(sculpted ? "Sculpt clock" : "Panel clock", 14, INK, null), fillWrap());
-        TextView styleHint = label("The shape comes from the widget you added.", 11.5f, MUTED, null);
-        styleHint.setPadding(0, dp(3), 0, dp(7));
-        controls.addView(styleHint, fillWrap());
-        controls.addView(section("COLORS"), fillWrap());
-        controls.addView(switchRow("Match weather colors", "Adapt the clock palette to current conditions.",
-                data.autoClockColors(id, sculpted), (button, value) -> {
-                    data.setAutoClockColors(id, value);
+    private void populateClockWidgetSettings(WidgetStyle style, LinearLayout controls, Runnable changed) {
+        int id = style.settingsId;
+        boolean sculpted = style.sculpted();
+        settingsHeading(controls, "Clock digits");
+        boolean angular = data.angularClock(id);
+        controls.addView(segments(new String[]{"System", "Angular"}, angular ? 1 : 0, index -> {
+            data.setAngularClock(id, index == 1);
+            changed.run();
+        }), fillWrap());
+        if (angular && !WeatherClock.canTick(this)) {
+            TextView hint = label("Android needs exact alarm access to show Angular digits on the home screen.",
+                    12, MUTED, null);
+            hint.setPadding(0, dp(6), 0, 0);
+            controls.addView(hint, fillWrap());
+        }
+        controls.addView(switchRow("Humidity and wind", null, data.clockMetrics(id, sculpted),
+                (button, value) -> {
+                    data.setClockMetrics(id, value);
                     changed.run();
                 }), fillWrap());
-        if (!data.autoClockColors(id, sculpted)) {
+
+        rule(controls, 4, 0);
+        settingsHeading(controls, "Colors");
+        boolean matchWeather = data.autoClockColors(id, sculpted);
+        controls.addView(switchRow("Match the weather", null, matchWeather, (button, value) -> {
+            data.setAutoClockColors(id, value);
+            changed.run();
+        }), fillWrap());
+        if (!matchWeather) {
             for (WeatherData.ClockInk part : WeatherData.ClockInk.values()) {
                 controls.addView(widgetColorRow(part.label, data.clockColor(id, sculpted, part), part.base,
                         value -> data.setClockColor(id, part, value), changed), fillWrap());
                 rule(controls, 0, 0);
             }
         }
-        controls.addView(section("DETAILS"), fillWrap());
-        controls.addView(switchRow("Humidity and wind", "Show current conditions under the clock.",
-                data.clockMetrics(id, sculpted), (button, value) -> {
-                    data.setClockMetrics(id, value);
-                    changed.run();
-                }), fillWrap());
-        controls.addView(section("DIGITS"), fillWrap());
-        controls.addView(segments(new String[]{"System", "Angular"}, data.angularClock(id) ? 1 : 0, index -> {
-            data.setAngularClock(id, index == 1);
-            changed.run();
-        }), fillWrap());
-        controls.addView(section("RESET"), fillWrap());
-        TextView reset = label("Use app defaults", 14, INK, null);
-        reset.setGravity(Gravity.CENTER_VERTICAL);
-        reset.setMinimumHeight(dp(44));
-        TouchFeedback.onClick(reset, view -> {
-            data.resetClockSettings(id);
-            data.resetWidgetDisplay(id);
-            changed.run();
-        });
-        controls.addView(reset, fillWrap());
-        controls.addView(section("EXPERIMENTAL"), fillWrap());
-        controls.addView(label("Tap action", 13, INK, null), fillWrap());
-        controls.addView(actionChoices(explorer ? "Next weather" : "Next city",
-                data.display(id).tapAction().ordinal(), index -> {
-                    data.setWidgetTapAction(id, WeatherData.TapAction.values()[index]);
-                    changed.run();
-                }), fillWrap());
+    }
+
+    private void settingsHeading(LinearLayout controls, String title) {
+        TextView heading = label(title, 17, INK, MEDIUM);
+        heading.setPadding(0, dp(13), 0, dp(7));
+        heading.setAccessibilityHeading(true);
+        controls.addView(heading, fillWrap());
     }
 
     private LinearLayout widgetColorRow(String title, int value, int defaultColor,
@@ -767,8 +788,7 @@ public final class MainActivity extends Activity {
         item.setMinimumHeight(dp(48));
         item.setPadding(0, 0, dp(3), 0);
         item.setBackground(touchSurface(Color.TRANSPARENT, Color.TRANSPARENT, 7));
-        item.addView(label(title, 14, INK, null), weighted(1));
-        item.addView(label(hex(value), 11, MUTED, MONO));
+        item.addView(label(title, 15, INK, null), weighted(1));
         View swatch = new View(this);
         swatch.setBackground(surface(value, LINE, 13));
         LinearLayout.LayoutParams swatchParams = new LinearLayout.LayoutParams(dp(23), dp(23));
@@ -789,10 +809,12 @@ public final class MainActivity extends Activity {
         item.setPadding(0, dp(3), 0, dp(3));
         item.setBackground(touchSurface(Color.TRANSPARENT, Color.TRANSPARENT, 7));
         LinearLayout text = column();
-        text.addView(label(title, 14, INK, null));
-        TextView hint = label(caption, 11.5f, MUTED, null);
-        hint.setPadding(0, dp(3), dp(10), 0);
-        text.addView(hint);
+        text.addView(label(title, 15, INK, null));
+        if (caption != null) {
+            TextView hint = label(caption, 13, MUTED, null);
+            hint.setPadding(0, dp(3), dp(10), 0);
+            text.addView(hint);
+        }
         item.addView(text, weighted(1));
         android.widget.Switch toggle = new android.widget.Switch(this);
         toggle.setChecked(checked);
@@ -866,7 +888,7 @@ public final class MainActivity extends Activity {
             preview.setScaleX(restingScale);
             preview.setScaleY(restingScale);
             if (preview instanceof TextView symbol)
-                symbol.setTextColor(i == selected ? dashboard.currentPalette().accent() : INK);
+                symbol.setTextColor(i == selected ? settingsAccent() : INK);
             LinearLayout.LayoutParams previewParams = new LinearLayout.LayoutParams(dp(62), dp(62));
             tile.addView(preview, previewParams);
             tile.setSelected(i == selected);
@@ -896,6 +918,15 @@ public final class MainActivity extends Activity {
         preview.setIncludeFontPadding(false);
         preview.setContentDescription(unit + " temperature unit preview");
         return preview;
+    }
+
+    private int settingsAccent() {
+        int accent = dashboard.currentPalette().accent();
+        double maxLuminance = (Color.luminance(PAPER) + .05) / 4.5 - .05;
+        while (Color.luminance(accent) > maxLuminance) {
+            accent = WeatherPalette.mix(accent, INK, .18f);
+        }
+        return accent;
     }
 
     private View launcherPreview(int icon, int background, String description) {

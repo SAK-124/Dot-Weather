@@ -5,6 +5,7 @@ import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
@@ -18,6 +19,7 @@ final class BottomSheet {
     private final Context context;
     private final SheetUi ui;
     private int fixedContentHeight;
+    private final LinearLayout container;
     Runnable doneAction;
     Runnable cancelAction;
     final ScrollView scroll;
@@ -45,7 +47,7 @@ final class BottomSheet {
         body = ui.column();
 
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout container = ui.column();
+        container = ui.column();
         container.setPadding(ui.dp(22), ui.dp(12), ui.dp(22), ui.dp(18));
         container.setBackground(ui.surface(paper, Color.TRANSPARENT, 16));
         container.setFocusableInTouchMode(true);
@@ -81,6 +83,10 @@ final class BottomSheet {
     void open() {
         dialog.show();
         dialog.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    }
+
+    void pinAboveScroll(View view) {
+        container.addView(view, container.indexOfChild(scroll), SheetUi.fillWrap());
     }
 
     void fixedContentHeight(float screenFraction) {

@@ -1,20 +1,20 @@
 # Dot Weather
 
-Dot Weather is an Android weather app with a forecast dashboard, city search, and home screen weather and clock widgets.
+Dot Weather is a playful, bold Android weather app inspired by Nothing’s dot-matrix design. The dots move, the colors change with the weather, and the temperature is big enough to read at a glance.
 
-Dot Weather was created by [SAK-124](https://github.com/SAK-124), who decides what gets merged into this repository. Pull requests are welcome.
+<p>
+  <img src="docs/screenshots/weather.png" width="245" alt="Dot Weather dashboard with animated drizzle drawn in dots">
+  <img src="docs/screenshots/forecast.png" width="245" alt="Forecast details with a temperature chart and hourly weather">
+  <img src="docs/screenshots/widgets.png" width="245" alt="Widget settings with previews of the Sculpt and Panel clocks">
+</p>
 
-Current release: [v0.3](https://github.com/SAK-124/Dot-Weather/releases/tag/v0.3).
+Swipe over for the hourly forecast, or turn on Explorer mode to try any weather condition. The Sculpt and Panel clocks bring the same style to your home screen. Edit a style once to update all widgets that use it.
 
-This release contains source code. Build the app locally using the steps below.
+The original Glass, Solid, and Compact cards live under **Settings → Widgets → Legacy**. Dot Weather started with that widget.
 
-## Code overview
+## Build from source
 
-- `MainActivity` and `BottomSheet` handle the app screen and its sheets.
-- `OpenMeteoApi` requests forecasts and city search results; `WeatherData` stores and manages weather data.
-- `WeatherWidget`, `WeatherClock`, and `TileClock` provide the home screen weather and clock widgets.
-
-## Build
+The [v0.3 release](https://github.com/SAK-124/Dot-Weather/releases/tag/v0.3) includes source code. The screenshots show the current app on `main`.
 
 Use JDK 17 and Android SDK 36, then run:
 
@@ -28,7 +28,11 @@ The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
 We use [Open-Meteo's free API](https://open-meteo.com/) for non-commercial use to keep Dot Weather free. The app sends the selected city's coordinates to its forecast API. City searches are sent to its geocoding API. If you choose “Find my city,” the app uses your approximate location to select coordinates for the forecast.
 
-The API has usage limits. See Open-Meteo's [terms](https://open-meteo.com/en/terms). Weather data attribution is provided in the app; Open-Meteo describes the data license and attribution requirements on its [license page](https://open-meteo.com/en/license).
+See Open-Meteo's [API terms](https://open-meteo.com/en/terms) and [data license](https://open-meteo.com/en/license).
+
+## Contributing
+
+[SAK-124](https://github.com/SAK-124) created and maintains Dot Weather. Pull requests are welcome.
 
 ## License
 

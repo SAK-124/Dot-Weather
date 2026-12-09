@@ -149,16 +149,15 @@ public class WeatherClock extends AppWidgetProvider {
         Report r = Report.from(city, reading, new WeatherData(c), widgetId);
         ClockFace face = new ClockFace(600, sculpt ? 425 : 276, sculpt);
         Moment m = Moment.now(c, r.zone);
-        boolean custom = angular && canTick(c);
         Bitmap preview = face.print(1.4f, colors, r.icon, r.city, r.temperature, r.condition, r.humid, r.wind,
-                m.time, m.period, custom, metrics);
-        if (!custom)
+                m.time, m.period, angular, metrics);
+        if (!angular)
             face.systemClock(preview, m.time, m.period, colors);
         return preview;
     }
     private static void render(Context c, int id, boolean sculpt) {
         WeatherData d = new WeatherData(c);
-        d.applyWidgetTemplate(id, sculpt ? WeatherData.TEMPLATE_SCULPT : WeatherData.TEMPLATE_PANEL, true);
+        d.initializeWidget(id, sculpt ? WidgetStyle.SCULPT : WidgetStyle.PANEL);
         WeatherData.City city = d.clockCity(id);
         d.setWidgetCity(id, city);
         WeatherWidget.render(c, id, true);
