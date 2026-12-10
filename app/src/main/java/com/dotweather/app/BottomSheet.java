@@ -20,8 +20,6 @@ final class BottomSheet {
     private final SheetUi ui;
     private int fixedContentHeight;
     private final LinearLayout container;
-    Runnable doneAction;
-    Runnable cancelAction;
     final ScrollView scroll;
     final LinearLayout body;
 
@@ -58,10 +56,7 @@ final class BottomSheet {
         done.setGravity(android.view.Gravity.CENTER);
         done.setMinimumHeight(ui.dp(44));
         done.setBackground(ui.touchSurface(Color.TRANSPARENT, line, 7));
-        TouchFeedback.onClick(done, view -> {
-            dialog.dismiss();
-            if (doneAction != null) doneAction.run();
-        });
+        TouchFeedback.onClick(done, view -> dialog.dismiss());
         header.addView(done);
         container.addView(header, SheetUi.fillWrap());
         ui.rule(container, 8, 12);
@@ -75,9 +70,6 @@ final class BottomSheet {
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
                 | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
         window.setDimAmount(.46f);
-        dialog.setOnCancelListener(ignored -> {
-            if (cancelAction != null) cancelAction.run();
-        });
     }
 
     void open() {

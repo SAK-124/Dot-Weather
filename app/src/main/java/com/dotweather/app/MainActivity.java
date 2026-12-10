@@ -94,7 +94,6 @@ public final class MainActivity extends Activity {
         }
         refresh(false);
         openRequestedPicker();
-        openRequestedWidgetSettings();
     }
 
     private void openRequestedPicker() {
@@ -104,27 +103,10 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void openRequestedWidgetSettings() {
-        Intent intent = getIntent();
-        if (!AppWidgetManager.ACTION_APPWIDGET_CONFIGURE.equals(intent.getAction())) return;
-        int id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID);
-        intent.setAction(null);
-        if (WeatherWidget.isActive(this, id)) showWidgetSettings(id);
-        else {
-            setResult(RESULT_CANCELED);
-            finish();
-        }
-    }
-
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        if (AppWidgetManager.ACTION_APPWIDGET_CONFIGURE.equals(intent.getAction())) {
-            pager.open(false, false);
-            openRequestedWidgetSettings();
-            return;
-        }
         selectFromIntent(intent);
         pager.open(false, false);
         switchCity(data.selectedCity());
@@ -179,23 +161,26 @@ public final class MainActivity extends Activity {
             public boolean refreshing() { return updating; }
             public void pageChanged(boolean open) {
                 registerDetailBack(open);
-                if (!open && dashboard != null) {
-                    WeatherPalette palette = dashboard.currentPalette();
-                    pager.theme(palette);
-                    applySystemBarPalette(palette);
-                }
+                WeatherPalette palette = open ? details.currentPalette() : dashboard.currentPalette();
+                pager.theme(palette);
+                applySystemBarPalette(palette);
             }
         });
         details.onPalette = palette -> {
-            pager.theme(palette);
-            applySystemBarPalette(palette);
+            if (pager.detailsOpen()) {
+                pager.theme(palette);
+                applySystemBarPalette(palette);
+            }
         };
         setContentView(pager);
         dashboard = new WeatherDashboard(this, this::showPicker, this::showDisplaySettings,
                 this::pinWidget, () -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://open-meteo.com/"))),
                 this::selectDay);
         dashboard.onPickerHold(this::scrubPicker);
-        dashboard.onPalette=p->{pager.theme(p);homeScroll.invalidate();};
+        dashboard.onPalette = palette -> {
+            if (!pager.detailsOpen()) pager.theme(palette);
+            homeScroll.invalidate();
+        };
         homeScroll.setBackground(dashboard.backdrop(homeScroll));
         homeScroll.addView(dashboard, new ScrollView.LayoutParams(-1,-2));
         pager.setOnApplyWindowInsetsListener((view, insets) -> {
@@ -349,9 +334,12 @@ public final class MainActivity extends Activity {
                 if (isFinishing() || isDestroyed()) return;
                 if (request != sequence || !selected.equals(city)) return;
                 updating = false;
+                boolean changed = !result.equals(reading);
                 reading = result;
                 showReading(force);
-                dashboard.post(()->{if(request==sequence && !isDestroyed()) WeatherWidget.updateAll(this,false);});
+                if (changed) dashboard.post(() -> {
+                    if (request == sequence && !isDestroyed()) WeatherWidget.updateAll(this, false);
+                });
             });
         });
     }
@@ -383,7 +371,7 @@ public final class MainActivity extends Activity {
         detailsDirty=true;
         if(details.getVisibility()==View.VISIBLE) prepareDetails();
         homeScroll.invalidate();
-        applySystemBarPalette(colors);
+        if (!pager.detailsOpen()) applySystemBarPalette(colors);
         solarClock.removeCallbacks(sunriseOrSunset);
         if (resumed && !isFinishing() && !isDestroyed()) {
             long now = System.currentTimeMillis();
@@ -528,7 +516,7 @@ public final class MainActivity extends Activity {
 
         private void edit(WidgetStyle style) {
             int scrollY = sheet.scroll.getScrollY();
-            showWidgetEditor(style, AppWidgetManager.INVALID_APPWIDGET_ID).dialog
+            showWidgetEditor(style).dialog
                     .setOnDismissListener(dialog -> {
                         refresh();
                         sheet.scroll.post(() -> sheet.scroll.scrollTo(0, scrollY));
@@ -569,30 +557,14 @@ public final class MainActivity extends Activity {
     private void addAppIconOptions(LinearLayout controls) {
         ImageView light = new ImageView(this);
         ImageView dark = new ImageView(this);
-        Runnable updatePreviews = () -> {
-            boolean circle = data.circleAppIcon();
-            light.setImageResource(circle ? R.drawable.launcher_icon_light_round : R.drawable.launcher_icon_light);
-            dark.setImageResource(circle ? R.drawable.launcher_icon_black_round : R.drawable.launcher_icon_black);
-        };
-        updatePreviews.run();
+        light.setImageResource(R.drawable.launcher_icon_light);
+        dark.setImageResource(R.drawable.launcher_icon_black);
         controls.addView(previewChoices(new View[]{light, dark},
                 new String[]{"Light app icon", "Dark app icon"}, data.blackAppIcon() ? 1 : 0, index -> {
                     data.setBlackAppIcon(index == 1);
                     applyLauncherIcon();
                 }), fillWrap());
 
-        DotChoices shapes = new DotChoices(this, data.circleAppIcon() ? 1 : 0, INK, 98, 34);
-        for (String name : new String[]{"Squircle", "Circle"}) {
-            TextView option = label(name, 14, INK, MEDIUM);
-            option.setGravity(Gravity.CENTER);
-            option.setMinimumHeight(dp(48));
-            shapes.addOption(option, name + " app icon", () -> {
-                data.setCircleAppIcon(name.equals("Circle"));
-                applyLauncherIcon();
-                updatePreviews.run();
-            });
-        }
-        controls.addView(shapes, fillWrap());
     }
 
     private void populateAppExperiments(LinearLayout controls) {
@@ -637,51 +609,11 @@ public final class MainActivity extends Activity {
         return item;
     }
 
-    private void showWidgetSettings(int id) {
-        AppWidgetManager manager = AppWidgetManager.getInstance(this);
-        android.appwidget.AppWidgetProviderInfo info = manager.getAppWidgetInfo(id);
-        if (info == null) {
-            setResult(RESULT_CANCELED);
-            finish();
-            return;
-        }
-        String provider = info.provider.getClassName();
-        if (provider.equals(TileClock.class.getName())) showWidgetEditor(WidgetStyle.SCULPT, id);
-        else if (provider.equals(WeatherClock.class.getName())) showWidgetEditor(WidgetStyle.PANEL, id);
-        else if (provider.equals(WeatherWidget.class.getName())) chooseLegacyStyle(id);
-        else {
-            setResult(RESULT_CANCELED);
-            finish();
-        }
-    }
-
-    private void chooseLegacyStyle(int widgetId) {
-        data.initializeLegacyWidget(widgetId);
-        List<WidgetStyle> styles = WidgetStyle.legacyStyles();
-        int selected = styles.indexOf(WidgetStyle.legacy(data.display(widgetId).face()));
-        new android.app.AlertDialog.Builder(this)
-                .setTitle("Legacy weather card")
-                .setSingleChoiceItems(legacyStyleNames(), selected, (dialog, which) -> {
-                    data.setLegacyStyle(widgetId, styles.get(which));
-                    WeatherWidget.render(this, widgetId);
-                    dialog.dismiss();
-                    completeWidgetSetup(widgetId);
-                })
-                .setNegativeButton("Cancel", (dialog, which) -> finish())
-                .setOnCancelListener(dialog -> finish())
-                .show();
-    }
-
     private String[] legacyStyleNames() {
         return WidgetStyle.legacyStyles().stream().map(style -> style.title).toArray(String[]::new);
     }
 
-    private void completeWidgetSetup(int widgetId) {
-        setResult(RESULT_OK, new Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId));
-        finish();
-    }
-
-    private BottomSheet showWidgetEditor(WidgetStyle style, int configurationId) {
+    private BottomSheet showWidgetEditor(WidgetStyle style) {
         BottomSheet sheet = new BottomSheet(this, style.title, PAPER, INK, LINE, MEDIUM);
         sheet.fixedContentHeight(.39f);
         LinearLayout live = column();
@@ -691,14 +623,6 @@ public final class MainActivity extends Activity {
         hint.setPadding(0, dp(7), 0, dp(7));
         live.addView(hint, fillWrap());
         sheet.pinAboveScroll(live);
-        if (configurationId != AppWidgetManager.INVALID_APPWIDGET_ID) {
-            sheet.doneAction = () -> {
-                WeatherClock.updateAll(this, false);
-                completeWidgetSetup(configurationId);
-            };
-            sheet.cancelAction = this::finish;
-        }
-
         LinearLayout controls = column();
         sheet.body.addView(controls, fillWrap());
         populateWidgetSettings(style, controls, preview, false);
@@ -838,7 +762,7 @@ public final class MainActivity extends Activity {
     private void settingsHeading(LinearLayout controls, String title) {
         TextView heading = label(title, 17, INK, MEDIUM);
         heading.setPadding(0, dp(13), 0, dp(7));
-        heading.setAccessibilityHeading(true);
+        if (android.os.Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
         controls.addView(heading, fillWrap());
     }
 
@@ -911,8 +835,8 @@ public final class MainActivity extends Activity {
     }
 
     private void applyLauncherIcon() {
-        int active = (data.circleAppIcon() ? 2 : 0) + (data.blackAppIcon() ? 1 : 0);
-        // Enable the new icon before removing the old entry.
+        int active = data.blackAppIcon() ? 1 : 0;
+        // Also disable any circle alias enabled by a v0.3.2 installation.
         setLauncherAlias(active, PackageManager.COMPONENT_ENABLED_STATE_ENABLED);
         for (int i = 0; i < LAUNCHER_ALIASES.length; i++) {
             if (i != active) setLauncherAlias(i, PackageManager.COMPONENT_ENABLED_STATE_DISABLED);

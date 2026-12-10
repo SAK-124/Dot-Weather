@@ -20,12 +20,12 @@ final class TemperaturePlot extends View {
     private final Path card = new Path(), fill = new Path();
     private final List<WeatherData.Hour> hours;
     private final WeatherData.Display display;
-    private final WeatherPalette colors;
+    private WeatherPalette colors;
     private final IntConsumer pick;
     private final String range;
     private final double[] temperatures;
     private final int axisLow, axisHigh;
-    private int selected;
+    private int selected = -1;
     private boolean tracking;
 
     TemperaturePlot(Context context, WeatherData.Day day, WeatherData.Display display, WeatherPalette colors,
@@ -70,6 +70,11 @@ final class TemperaturePlot extends View {
         if (android.os.Build.VERSION.SDK_INT >= 29) {
             setSystemGestureExclusionRects(java.util.Collections.singletonList(new android.graphics.Rect(0,0,w,h)));
         }
+    }
+
+    void setPalette(WeatherPalette palette) {
+        colors = palette;
+        invalidate();
     }
 
     void select(int index) {

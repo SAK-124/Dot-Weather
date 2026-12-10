@@ -1,5 +1,6 @@
 package com.dotweather.app;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -8,6 +9,8 @@ import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -15,10 +18,17 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
+import java.util.function.Consumer;
+import java.util.function.ToIntFunction;
 
 /** A city-local forecast poster and an hour-by-hour timeline. */
 @android.annotation.SuppressLint("ViewConstructor") // Built with navigation callbacks.
 final class ForecastDetails extends ScrollView {
+    private interface PaletteTarget {
+        void apply(WeatherPalette palette);
+    }
+
     private static final Typeface MONO = Typeface.create("monospace", Typeface.BOLD);
     private static final Typeface HEAVY = Typeface.create("sans-serif-black", Typeface.NORMAL);
     private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT);
@@ -28,6 +38,8 @@ final class ForecastDetails extends ScrollView {
     private final LinearLayout body;
     private final Runnable refresh;
     private WeatherPalette colors;
+    private WeatherPalette targetPalette;
+    private ValueAnimator paletteAnimator;
     private WeatherData.City city;
     private WeatherData.Forecast forecast;
     private WeatherData.Day day;
@@ -35,9 +47,14 @@ final class ForecastDetails extends ScrollView {
     private String visibleDay = "";
     private int selected = -1;
     private TemperaturePlot plot;
+    private TextView heroCondition;
+    private ForecastArt heroArt;
     private LinearLayout timeline;
-    java.util.function.Consumer<WeatherPalette> onPalette;
+    private int renderedPeriod = -1;
+    Consumer<WeatherPalette> onPalette;
     private final TextView[] tabs = new TextView[4];
+
+    WeatherPalette currentPalette() { return colors; }
 
     ForecastDetails(Context context, Runnable refresh) {
         super(context);
@@ -50,7 +67,9 @@ final class ForecastDetails extends ScrollView {
     }
 
     void update(WeatherData.City city, WeatherData.Forecast forecast, WeatherData.Day day,
-            WeatherData.Display display, WeatherPalette colors) {
+            WeatherData.Display display, WeatherPalette basePalette) {
+        if (city.equals(this.city) && Objects.equals(forecast, this.forecast)
+                && Objects.equals(day, this.day) && display.equals(this.display)) return;
         String key = city.id() + "/" + (day == null ? "" : day.date());
         boolean changedDay = !key.equals(visibleDay);
         visibleDay = key;
@@ -58,13 +77,15 @@ final class ForecastDetails extends ScrollView {
         this.forecast = forecast;
         this.day = day;
         this.display = display;
-        this.colors = colors;
+        if (paletteAnimator != null) paletteAnimator.cancel();
         int scroll = changedDay ? 0 : getScrollY();
+        body.removeAllViews();
         if (day == null) {
-            setBackgroundColor(colors.paper());
-            body.removeAllViews();
+            selected = -1;
+            targetPalette = basePalette;
+            applyPalette(basePalette);
             addLocation(city, forecast);
-            body.addView(label("Day forecast", 32, colors.ink()), full(68));
+            body.addView(label("Day forecast", 32, WeatherPalette::ink), full(68));
             unavailable();
             return;
         }
@@ -80,45 +101,47 @@ final class ForecastDetails extends ScrollView {
                     selected = i;
             }
         }
-        if (!hours.isEmpty())
-            colors = paletteFor(hours.get(selected));
-        setBackgroundColor(colors.paper());
-        body.removeAllViews();
+        WeatherData.Hour selectedHour = selected < 0 ? null : hours.get(selected);
+        targetPalette = selectedHour == null ? basePalette : paletteFor(selectedHour);
+        applyPalette(targetPalette);
         addLocation(city, forecast);
-        if (onPalette != null) onPalette.accept(colors);
-        WeatherData.Hour selectedHour = hours.isEmpty() ? null : hours.get(selected);
         LinearLayout hero = row();
         body.addView(hero, full(107));
         LinearLayout title = column();
         title.setGravity(Gravity.CENTER_VERTICAL);
         hero.addView(title, weight(1));
         TextView date = label(
-                DATE.format(day.date()).toUpperCase(Locale.ROOT) + "  /  DAY FORECAST", 11, colors.ink());
+                DATE.format(day.date()).toUpperCase(Locale.ROOT) + "  /  DAY FORECAST", 11, WeatherPalette::ink);
         title.addView(date, full(20));
-        TextView weekday = label(WEEKDAY.format(day.date()), 37, colors.ink());
+        TextView weekday = label(WEEKDAY.format(day.date()), 37, WeatherPalette::ink);
         weekday.setTypeface(HEAVY);
         title.addView(weekday, full(44));
-        TextView condition = label(
-                selectedHour == null
-                        ? ""
-                        : WeatherData.condition(selectedHour.code(), selectedHour.daylight())
-                                .toUpperCase(Locale.ROOT),
-                11,
-                colors.accentInk());
-        condition.setPadding(dp(7), 0, dp(7), 0);
-        condition.setBackgroundColor(colors.accent());
-        title.addView(condition, new LinearLayout.LayoutParams(-2, dp(20)));
-        if (selectedHour != null)
-            hero.addView(new ForecastArt(getContext(), selectedHour.code(), selectedHour.daylight(), true),
-                    new LinearLayout.LayoutParams(dp(140), dp(85)));
+        if (selectedHour != null) {
+            TextView condition = label("", 11, WeatherPalette::accentInk);
+            condition.setPadding(dp(7), 0, dp(7), 0);
+            GradientDrawable conditionBackground = surface(colors.accent(), 0);
+            condition.setBackground(conditionBackground);
+            bindPalette(condition, palette -> {
+                condition.setTextColor(palette.accentInk());
+                conditionBackground.setColor(palette.accent());
+            });
+            title.addView(condition, new LinearLayout.LayoutParams(-2, dp(20)));
+            heroCondition = condition;
+            heroArt = new ForecastArt(getContext(), selectedHour.code(), selectedHour.daylight(), true);
+            bindPalette(heroArt, heroArt::setPalette);
+            hero.addView(heroArt, new LinearLayout.LayoutParams(dp(140), dp(85)));
+        }
         plot = new TemperaturePlot(getContext(), day, display, colors, this::chooseHour);
+        bindPalette(plot, plot::setPalette);
         body.addView(plot, full(206));
         plot.select(selected);
 
         LinearLayout sun = row();
         body.addView(sun, full(63));
         fact(sun, "SUNRISE", day.sunrise() == null ? "—" : CLOCK.format(day.sunrise()));
-        sun.addView(new SunArc(getContext()), weight(1));
+        SunArc arc = new SunArc(getContext());
+        bindPalette(arc, palette -> arc.invalidate());
+        sun.addView(arc, weight(1));
         fact(sun, "SUNSET", day.sunset() == null ? "—" : CLOCK.format(day.sunset()), true);
         rule(body);
         String total = Double.isFinite(day.precipitation())
@@ -138,7 +161,7 @@ final class ForecastDetails extends ScrollView {
 
         LinearLayout hourly = row();
         body.addView(hourly, full(54));
-        TextView heading = label("Hourly outlook", 24, colors.ink());
+        TextView heading = label("Hourly outlook", 24, WeatherPalette::ink);
         heading.setTypeface(HEAVY);
         hourly.addView(heading, weight(1));
         if (hours.isEmpty()) {
@@ -151,15 +174,24 @@ final class ForecastDetails extends ScrollView {
         body.addView(rail, full(44));
         for (int i = 0; i < 4; i++) {
             final int period = i;
-            TextView tab = label(PERIODS[i], 12, 0xfff8f4e9);
+            TextView tab = label(PERIODS[i], 12, palette -> 0xfff8f4e9);
+            GradientDrawable selection = surface(colors.accent(), 7);
+            bindPalette(tab, palette -> {
+                selection.setColor(palette.accent());
+                tab.setTextColor(tab.isSelected() ? palette.accentInk() : 0xfffaf5ed);
+                if (tab.isSelected() != (tab.getBackground() != null)) {
+                    tab.setBackground(tab.isSelected() ? selection : null);
+                }
+            });
             tab.setGravity(Gravity.CENTER);
             tab.setOnClickListener(v -> selectPeriod(period));
             rail.addView(tab, weight(1));
             tabs[i] = tab;
         }
         timeline = column();
+        renderedPeriod = -1;
         body.addView(timeline);
-        select(selected);
+        select(selected, false);
         scrollTo(0, scroll);
     }
 
@@ -169,7 +201,7 @@ final class ForecastDetails extends ScrollView {
 
     void restoreHour(int index) {
         if (day != null && index >= 0 && index < day.hours().size())
-            select(index);
+            select(index, false);
     }
 
     private void selectPeriod(int period) {
@@ -182,35 +214,73 @@ final class ForecastDetails extends ScrollView {
     }
 
     private void chooseHour(int index) {
-        if (index != selected) TouchFeedback.tick(this);
-        select(index);
+        if (index == selected) return;
+        TouchFeedback.tick(this);
+        select(index, true);
     }
 
-    private void select(int index) {
-        if (index < 0 || day == null || index >= day.hours().size())
-            return;
-        boolean changedHour = selected != index;
+    private void select(int index, boolean animate) {
+        if (index < 0 || day == null || index >= day.hours().size()) return;
         selected = index;
-        WeatherPalette next = paletteFor(day.hours().get(index));
-        if (changedHour || !next.equals(colors)) {
-            update(city, forecast, day, display, next);
+        WeatherData.Hour hour = day.hours().get(index);
+        heroCondition.setText(WeatherData.condition(hour.code(), hour.daylight()).toUpperCase(Locale.ROOT));
+        heroArt.setCondition(hour.code(), hour.daylight());
+        plot.select(index);
+        int period = hour.time().getHour() / 6;
+        for (int i = 0; i < tabs.length; i++) tabs[i].setSelected(i == period);
+        if (renderedPeriod != period) {
+            renderedPeriod = period;
+            timeline.removeAllViews();
+            for (int i = 0; i < day.hours().size(); i++) {
+                WeatherData.Hour entry = day.hours().get(i);
+                if (entry.time().getHour() / 6 == period) addHour(i, entry);
+            }
+        }
+        applyPalette(colors);
+        transitionPalette(paletteFor(hour), animate);
+    }
+
+    private void transitionPalette(WeatherPalette next, boolean animate) {
+        if (animate && next.equals(targetPalette)) return;
+        if (paletteAnimator != null) paletteAnimator.cancel();
+        targetPalette = next;
+        if (!animate || next.equals(colors) || !isLaidOut() || !ValueAnimator.areAnimatorsEnabled()) {
+            applyPalette(next);
             return;
         }
-        if (onPalette != null) onPalette.accept(next);
-        plot.select(index);
-        int period = day.hours().get(index).time().getHour() / 6;
-        for (int i = 0; i < 4; i++) {
-            boolean active = i == period;
-            tabs[i].setSelected(active);
-            tabs[i].setTextColor(active ? colors.accentInk() : 0xfffaf5ed);
-            tabs[i].setBackground(active ? surface(colors.accent(), 7) : null);
+        WeatherPalette start = colors;
+        paletteAnimator = ValueAnimator.ofFloat(0, 1);
+        paletteAnimator.setDuration(160);
+        paletteAnimator.setInterpolator(new DecelerateInterpolator());
+        paletteAnimator.addUpdateListener(frame ->
+                applyPalette(WeatherPalette.blend(start, next, (float) frame.getAnimatedValue())));
+        paletteAnimator.start();
+    }
+
+    private void applyPalette(WeatherPalette palette) {
+        colors = palette;
+        setBackgroundColor(palette.paper());
+        recolor(body);
+        if (onPalette != null) onPalette.accept(palette);
+    }
+
+    private void bindPalette(View view, PaletteTarget paint) {
+        view.setTag(paint);
+        paint.apply(colors);
+    }
+
+    private void recolor(View view) {
+        if (view.getTag() instanceof PaletteTarget paint) paint.apply(colors);
+        if (view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) recolor(group.getChildAt(i));
         }
-        timeline.removeAllViews();
-        for (int i = 0; i < day.hours().size(); i++) {
-            WeatherData.Hour hour = day.hours().get(i);
-            if (hour.time().getHour() / 6 == period)
-                addHour(i, hour);
-        }
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        if (paletteAnimator != null) paletteAnimator.cancel();
+        if (targetPalette != null) applyPalette(targetPalette);
+        super.onDetachedFromWindow();
     }
 
     private WeatherPalette paletteFor(WeatherData.Hour hour) {
@@ -223,21 +293,26 @@ final class ForecastDetails extends ScrollView {
                         ? "EXPLORER MODE"
                         : city.name().toUpperCase(Locale.ROOT),
                 14,
-                colors.ink());
+                WeatherPalette::ink);
         location.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
         body.addView(location, full(46));
         rule(body);
     }
 
     private void addHour(int index, WeatherData.Hour hour) {
-        boolean active = index == selected;
         LinearLayout line = row();
+        bindPalette(line, palette -> line.setSelected(index == selected));
         line.setPadding(dp(4), 0, dp(5), 0);
         timeline.addView(line, full(66));
-        TextView time = label(CLOCK.format(hour.time()), 13, active ? colors.accentInk() : colors.ink());
+        TextView time = label(CLOCK.format(hour.time()), 13, WeatherPalette::ink);
         time.setGravity(Gravity.CENTER);
-        if (active)
-            time.setBackground(surface(colors.accent(), 5));
+        GradientDrawable selection = surface(colors.accent(), 5);
+        bindPalette(time, palette -> {
+            boolean active = index == selected;
+            time.setTextColor(active ? palette.accentInk() : palette.ink());
+            selection.setColor(palette.accent());
+            if (active != (time.getBackground() != null)) time.setBackground(active ? selection : null);
+        });
         line.addView(time, new LinearLayout.LayoutParams(dp(47), dp(28)));
         LinearLayout.LayoutParams iconSize = new LinearLayout.LayoutParams(dp(40), dp(40));
         iconSize.setMargins(dp(6), 0, dp(8), 0);
@@ -245,17 +320,18 @@ final class ForecastDetails extends ScrollView {
         LinearLayout description = column();
         description.setGravity(Gravity.CENTER_VERTICAL);
         String sky = WeatherData.condition(hour.code(), hour.daylight());
-        TextView condition = label(sky, 15, colors.ink());
+        TextView condition = label(sky, 15, WeatherPalette::ink);
         condition.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         description.addView(condition, full(23));
         String precip = number(hour.precipitationChance(), "%");
         String wind = display.speed(hour.wind());
-        description.addView(label(precip + " precip  ·  " + wind, 10, colors.ink()), full(18));
+        description.addView(label(precip + " precip  ·  " + wind, 10, WeatherPalette::ink), full(18));
         line.addView(description, weight(1));
         String degrees = display.degrees(hour.temperature());
-        line.addView(new HourDegrees(getContext(), degrees), new LinearLayout.LayoutParams(dp(53), dp(31)));
+        HourDegrees readout = new HourDegrees(getContext(), degrees);
+        bindPalette(readout, palette -> readout.invalidate());
+        line.addView(readout, new LinearLayout.LayoutParams(dp(53), dp(31)));
         line.setOnClickListener(v -> chooseHour(index));
-        line.setSelected(active);
         line.setContentDescription(CLOCK.format(hour.time()) + ", " + sky + ", " + degrees
                 + ", precipitation chance " + precip + ", wind " + wind);
         rule(timeline);
@@ -313,7 +389,7 @@ final class ForecastDetails extends ScrollView {
             canvas.drawCircle(width * .5f, top, dp(3.5f), ink);
             if (day.sunrise() != null && day.sunset() != null) {
                 long minutes =
-                        Math.floorMod(java.time.Duration.between(day.sunrise(), day.sunset()).toMinutes(), 1440);
+                        Math.floorMod(java.time.Duration.between(day.sunrise(), day.sunset()).toMinutes(), 1440L);
                 ink.setColor(colors.ink());
                 ink.setTypeface(MONO);
                 ink.setTextSize(dp(10));
@@ -324,8 +400,8 @@ final class ForecastDetails extends ScrollView {
     }
 
     private void unavailable() {
-        body.addView(label("Hourly forecast unavailable", 16, colors.ink()), full(48));
-        TextView retry = label("↻  REFRESH FORECAST", 13, colors.accentInk());
+        body.addView(label("Hourly forecast unavailable", 16, WeatherPalette::ink), full(48));
+        TextView retry = label("↻  REFRESH FORECAST", 13, WeatherPalette::accentInk);
         retry.setGravity(Gravity.CENTER);
         retry.setBackgroundColor(colors.accent());
         retry.setOnClickListener(v -> refresh.run());
@@ -336,7 +412,7 @@ final class ForecastDetails extends ScrollView {
         body.addView(line, full(56));
         fact(line, firstName, firstValue);
         View divider = new View(getContext());
-        divider.setBackgroundColor((colors.ink() & 0xffffff) | 0x36000000);
+        bindPalette(divider, palette -> divider.setBackgroundColor((palette.ink() & 0xffffff) | 0x36000000));
         LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(dp(1), dp(33));
         gap.setMargins(dp(8), 0, dp(16), 0);
         line.addView(divider, gap);
@@ -349,7 +425,7 @@ final class ForecastDetails extends ScrollView {
     private void fact(LinearLayout row, String name, String value, boolean end) {
         LinearLayout box = column();
         box.setGravity(Gravity.CENTER_VERTICAL);
-        TextView caption = label(name, 9, colors.ink()), reading = label(value, 16, colors.ink());
+        TextView caption = label(name, 9, WeatherPalette::ink), reading = label(value, 16, WeatherPalette::ink);
         if (end) {
             caption.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
             reading.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
@@ -367,11 +443,11 @@ final class ForecastDetails extends ScrollView {
         bg.setCornerRadius(dp(radius));
         return bg;
     }
-    private TextView label(String text, float size, int color) {
+    private TextView label(String text, float size, ToIntFunction<WeatherPalette> color) {
         TextView v = new TextView(getContext());
         v.setTypeface(MONO);
         v.setTextSize(size);
-        v.setTextColor(color);
+        bindPalette(v, palette -> v.setTextColor(color.applyAsInt(palette)));
         v.setGravity(Gravity.CENTER_VERTICAL);
         v.setSingleLine(true);
         v.setEllipsize(TextUtils.TruncateAt.END);
@@ -381,7 +457,7 @@ final class ForecastDetails extends ScrollView {
     }
     private void rule(LinearLayout parent) {
         View line = new View(getContext());
-        line.setBackgroundColor((colors.ink() & 0xffffff) | 0x34000000);
+        bindPalette(line, palette -> line.setBackgroundColor((palette.ink() & 0xffffff) | 0x34000000));
         parent.addView(line, new LinearLayout.LayoutParams(-1, 1));
     }
     private LinearLayout column() {

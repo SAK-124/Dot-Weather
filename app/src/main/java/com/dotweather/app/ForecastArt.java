@@ -9,9 +9,9 @@ import android.view.View;
 /** A daylight-aware weather stamp printed on the same dot grid as the overview. */
 @android.annotation.SuppressLint("ViewConstructor") // Created with the represented condition.
 final class ForecastArt extends View {
-    private final DotGlyph.Icon icon;
-    private final MatrixFrame pixels;
-    private final WeatherPalette colors;
+    private DotGlyph.Icon icon;
+    private MatrixFrame pixels;
+    private WeatherPalette colors;
     private final Paint ink = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path wedge = new Path();
     private final boolean hero;
@@ -19,10 +19,22 @@ final class ForecastArt extends View {
     ForecastArt(Context context, int code, boolean day, boolean hero) {
         super(context);
         this.hero = hero;
-        icon = DotGlyph.icon(code, day);
-        pixels = PosterGlyph.at(icon, 0, false);
+        setCondition(code, day);
         colors = WeatherPalette.of(icon);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+    }
+
+    void setCondition(int code, boolean day) {
+        DotGlyph.Icon next = DotGlyph.icon(code, day);
+        if (icon == next) return;
+        icon = next;
+        pixels = PosterGlyph.at(icon, 0, false);
+        invalidate();
+    }
+
+    void setPalette(WeatherPalette palette) {
+        colors = palette;
+        invalidate();
     }
 
     @Override

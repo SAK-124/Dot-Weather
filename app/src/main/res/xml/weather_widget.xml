@@ -10,8 +10,6 @@
     android:minResizeHeight="88dp"
     android:targetCellWidth="4"
     android:targetCellHeight="2"
-    android:configure="com.dotweather.app.MainActivity"
-    android:widgetFeatures="reconfigurable"
     android:resizeMode="horizontal|vertical"
     android:updatePeriodMillis="3600000"
     android:widgetCategory="home_screen" />

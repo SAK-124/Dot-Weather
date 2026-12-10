@@ -11,6 +11,8 @@ import android.content.res.Configuration;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.DisplayMetrics;
+import android.util.Log;
 import android.widget.RemoteViews;
 
 import java.util.HashMap;
@@ -200,11 +202,16 @@ public final class WeatherWidget extends AppWidgetProvider {
         play(context, id, data, to, motion, finish);
     }
 
-    private static void markPublished(int id, Sequence sequence, boolean loop) {
+    private static boolean markPublished(int id, Sequence sequence, boolean loop) {
+        Bound b = BOUND.get(id);
+        if (b == null) {
+            cancelSequence(id);
+            return false;
+        }
         long start = android.os.SystemClock.uptimeMillis() - (loop ? GlyphPlayback.CHANGE_MS : 0);
         sequence.motion = sequence.motion.startAt(start);
-        Bound b = BOUND.get(id);
         BOUND.put(id, new Bound(b.readout(), b.display(), b.width(), b.animated(), b.multipleCities(), sequence.motion));
+        return true;
     }
 
     private static void play(Context context, int id, WeatherData data, Readout to, GlyphPlayback motion, Runnable finish) {
@@ -212,7 +219,7 @@ public final class WeatherWidget extends AppWidgetProvider {
         SEQUENCES.put(id, sequence);
         try {
             show(context, id, data, to, bitmapWidth(context, id), motion, true);
-            markPublished(id, sequence, false);
+            if (!markPublished(id, sequence, false)) return;
         } catch (RuntimeException failure) {
             cancelSequence(id);
             throw failure;
@@ -230,7 +237,7 @@ public final class WeatherWidget extends AppWidgetProvider {
                 } else {
                     // The launcher repeats this seamless phase without waking our process.
                     show(context, id, data, to, bitmapWidth(context, id), motion, false);
-                    markPublished(id, sequence, true);
+                    if (!markPublished(id, sequence, true)) return;
                     sequence.finish.run();
                     sequence.finish = () -> {};
 
@@ -333,8 +340,7 @@ public final class WeatherWidget extends AppWidgetProvider {
                 waiting.reachedSpread = true;
                 SEQUENCES.put(id, waiting);
                 show(c, id, data, next, bitmapWidth(c,id), source, false);
-                markPublished(id, waiting, true);
-                return true;
+                return markPublished(id, waiting, true);
             }
         }
         play(c, id, data, next, pending ? source.reform(next.icon(),experimental && !clock)
@@ -377,19 +383,26 @@ public final class WeatherWidget extends AppWidgetProvider {
         float width = widthDp > 0 && heightDp > 0
                 ? Math.min(widthDp, heightDp * (WidgetArt.WIDTH / (float) WidgetArt.HEIGHT)) * density - 2
                 : WidgetArt.WIDTH;
-        // RemoteViews bounds bitmap memory to 1.5 screenfuls. Budget one RGBA face and twenty-four one-byte-per-pixel light masks.
-        android.util.DisplayMetrics screen = context.getResources().getDisplayMetrics();
-        int memoryWidth = (int) Math.sqrt((double) screen.widthPixels * screen.heightPixels * .31);
+        // One RGBA face plus one alpha mask per animation frame.
+        double bytesPerPixel = 4 + FRAME_IDS.length;
+        int memoryWidth = (int) Math.sqrt(bitmapBudget(context) * 4 * WidgetArt.WIDTH
+                / (bytesPerPixel * WidgetArt.HEIGHT));
         return Math.max(1, Math.min(Math.min(memoryWidth, 1280), (int) width));
+    }
+
+    static double bitmapBudget(Context context) {
+        DisplayMetrics screen = context.getResources().getDisplayMetrics();
+        // RemoteViews permits 1.5 screenfuls of RGBA pixels. Leave room for rounding and bitmap stride.
+        return 1.2 * screen.widthPixels * screen.heightPixels;
     }
 
     private static void show(Context context, int id, WeatherData data, Readout readout,
                              int width, GlyphPlayback playback, boolean changing) {
         WeatherData.Display display = data.display(id);
-        data.rememberWidgetGlyph(id, playback.icon, playback.scattering);
+        boolean animate = ValueAnimator.areAnimatorsEnabled();
         if (playback.poster) {
-            WeatherClock.draw(context, id, playback, changing);
-            BOUND.put(id, new Bound(readout, display, width, ValueAnimator.areAnimatorsEnabled(), (data.explorerMode() || data.cities().size() > 1), playback));
+            rememberPublished(id, data, readout, display, width, playback, animate,
+                    WeatherClock.draw(context, id, playback, changing));
             return;
         }
         if (!display.equals(lastDisplay)) {
@@ -403,10 +416,29 @@ public final class WeatherWidget extends AppWidgetProvider {
         String condition = forecast == null
                 ? (reading.failed() ? "Weather unavailable" : "Loading weather…")
                 : data.explorerMode() ? data.preview().name() : WeatherData.condition(forecast.code(), forecast.day());
-        boolean animate = ValueAnimator.areAnimatorsEnabled();
+        boolean published = publishFace(context, id, data, city, forecast, display, width, temperature,
+                condition, playback, changing, animate)
+                || (animate && publishFace(context, id, data, city, forecast, display, width, temperature,
+                        condition, playback, false, false));
+        rememberPublished(id, data, readout, display, width, playback, animate, published);
+    }
+
+    private static void rememberPublished(int id, WeatherData data, Readout readout, WeatherData.Display display,
+                                           int width, GlyphPlayback playback, boolean animate, boolean published) {
+        if (!published) {
+            BOUND.remove(id);
+            return;
+        }
+        data.rememberWidgetGlyph(id, playback.icon, playback.scattering);
+        BOUND.put(id, new Bound(readout, display, width, animate, data.explorerMode() || data.cities().size() > 1, playback));
+    }
+
+    private static boolean publishFace(Context context, int id, WeatherData data, WeatherData.City city,
+                                       WeatherData.Forecast forecast, WeatherData.Display display, int width,
+                                       String temperature, String condition, GlyphPlayback playback,
+                                       boolean changing, boolean animate) {
         RemoteViews views = faceViews(context, artwork, display, width, city.name(), temperature,
                 condition, playback, changing, animate);
-
         Intent open = new Intent(context, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 .putExtra(OPEN_CITY, city.id());
         views.setOnClickPendingIntent(R.id.widget_open, PendingIntent.getActivity(context, id, open,
@@ -416,8 +448,13 @@ public final class WeatherWidget extends AppWidgetProvider {
                 + (forecast == null ? "" : display.temperature(forecast.temperature()) + " degrees " + units + ", ")
                 + condition + ". Open Dot Weather.");
         bindArtTap(context, views, R.id.widget_tap, id, WeatherWidget.class, city, data);
-        AppWidgetManager.getInstance(context).updateAppWidget(id, views);
-        BOUND.put(id, new Bound(readout, display, width, animate, (data.explorerMode() || data.cities().size() > 1), playback));
+        try {
+            AppWidgetManager.getInstance(context).updateAppWidget(id, views);
+            return true;
+        } catch (IllegalArgumentException rejected) {
+            Log.w("DotWeatherWidget", "Weather widget update rejected for " + id, rejected);
+            return false;
+        }
     }
     static void bindArtTap(Context context, RemoteViews views, int target, int id, Class<?> provider,
                            WeatherData.City city, WeatherData data) {
