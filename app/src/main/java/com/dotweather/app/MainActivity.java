@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.Dialog;
 import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
+import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -14,6 +15,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
@@ -50,7 +52,10 @@ public final class MainActivity extends Activity {
             ".LauncherLight", ".LauncherBlack", ".LauncherLightCircle", ".LauncherBlackCircle"
     };
 
+    private static final int REQUEST_CLOCK_ALARMS = 301;
+
     private WeatherData data;
+    private Runnable clockAlarmSettingsReturned;
     private SheetUi sheetUi;
     private WeatherDashboard dashboard;
     private ScrollView homeScroll;
@@ -728,14 +733,18 @@ public final class MainActivity extends Activity {
         settingsHeading(controls, "Clock digits");
         boolean angular = data.angularClock(id);
         controls.addView(segments(new String[]{"System", "Angular"}, angular ? 1 : 0, index -> {
-            data.setAngularClock(id, index == 1);
+            boolean wantsAngular = index == 1;
+            data.setAngularClock(id, wantsAngular);
             changed.run();
+            if (wantsAngular) requestClockAlarmAccess(changed);
         }), fillWrap());
         if (angular && !WeatherClock.canTick(this)) {
-            TextView hint = label("Android needs exact alarm access to show Angular digits on the home screen.",
-                    12, MUTED, null);
+            TextView hint = label("Allow exact alarms to update Angular digits each minute.", 12, MUTED, null);
             hint.setPadding(0, dp(6), 0, 0);
             controls.addView(hint, fillWrap());
+            TextView allow = button("Allow exact alarms", false);
+            TouchFeedback.onClick(allow, view -> requestClockAlarmAccess(changed));
+            controls.addView(allow, fillWrap());
         }
         controls.addView(switchRow("Humidity and wind", null, data.clockMetrics(id, sculpted),
                 (button, value) -> {
@@ -757,6 +766,33 @@ public final class MainActivity extends Activity {
                 rule(controls, 0, 0);
             }
         }
+    }
+
+    private void requestClockAlarmAccess(Runnable returned) {
+        if (android.os.Build.VERSION.SDK_INT < 31 || WeatherClock.canTick(this)) return;
+        Intent alarms = new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM);
+        try {
+            startActivityForResult(new Intent(alarms).setData(Uri.parse("package:" + getPackageName())),
+                    REQUEST_CLOCK_ALARMS);
+        } catch (ActivityNotFoundException missingAppPage) {
+            try {
+                startActivityForResult(alarms, REQUEST_CLOCK_ALARMS);
+            } catch (ActivityNotFoundException missingSettings) {
+                Toast.makeText(this, "Open Android Settings and look for Alarms & reminders.", Toast.LENGTH_LONG).show();
+                return;
+            }
+        }
+        clockAlarmSettingsReturned = returned;
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent result) {
+        super.onActivityResult(requestCode, resultCode, result);
+        if (requestCode != REQUEST_CLOCK_ALARMS) return;
+        Runnable returned = clockAlarmSettingsReturned;
+        clockAlarmSettingsReturned = null;
+        if (returned != null) returned.run();
+        else WeatherClock.updateAll(this, false);
     }
 
     private void settingsHeading(LinearLayout controls, String title) {

@@ -21,7 +21,7 @@ final class WidgetPreviewRenderer {
             DotGlyph.Icon icon = WeatherClock.sky(forecast);
             WeatherPalette palette = WeatherClock.palette(data, id, icon, sculpted);
             return WeatherClock.preview(context, id, sculpted, reading, city, palette,
-                    data.clockMetrics(id, sculpted), data.angularClock(id));
+                    data.clockMetrics(id, sculpted), data.angularClock(id) && WeatherClock.canTick(context));
         }
         WeatherData.Display display = data.display(id);
         String temperature = forecast == null ? "—" : display.degrees(forecast.temperature());

@@ -10,7 +10,6 @@ import android.os.Build;
 import android.os.Bundle;
 import android.text.format.DateFormat;
 import android.util.Log;
-import android.util.TypedValue;
 import android.view.View;
 import android.widget.RemoteViews;
 import java.time.ZoneId;
@@ -188,7 +187,9 @@ public class WeatherClock extends AppWidgetProvider {
                 landsc ? AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH : AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH);
         int h = o.getInt(landsc ? AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT
                                 : AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT);
-        ClockFace face = new ClockFace(w > 0 ? w : 300, h > 0 ? h : (sculpt ? 212 : 138), sculpt);
+        ClockFace bounds = new ClockFace(w > 0 ? w : 300, h > 0 ? h : (sculpt ? 212 : 138), sculpt);
+        float designHeight = sculpt ? 425 : 276;
+        ClockFace face = new ClockFace(600 * bounds.scale, designHeight * bounds.scale, sculpt);
         float density = c.getResources().getDisplayMetrics().density;
         boolean custom = d.angularClock(id) && canTick(c);
         boolean loop = animate && motion.scattering && !changing;
@@ -201,9 +202,12 @@ public class WeatherClock extends AppWidgetProvider {
         int layout = loop ? R.layout.weather_clock_wait : changing ? R.layout.weather_clock_shift : R.layout.weather_clock;
         ClockState state = new ClockState(face, plateDensity, tint, r.zone, custom, layout);
         RemoteViews v = new RemoteViews(c.getPackageName(), layout);
-        v.setImageViewBitmap(R.id.clock_print,
-                face.print(plateDensity, tint, changing || loop ? null : r.icon, r.city, r.temperature, r.condition, r.humid, r.wind, "", "",
-                        false, d.clockMetrics(id, sculpt)));
+        Bitmap plate = face.print(plateDensity, tint, changing || loop ? null : r.icon,
+                r.city, r.temperature, r.condition, r.humid, r.wind, "", "", false, d.clockMetrics(id, sculpt));
+        // Give the drawable a large intrinsic size. The host measures it down to its actual
+        // bounds, and the text rows and clock overlay use that same measured rectangle.
+        plate.setDensity(Math.max(1, Math.round(plateDensity * 40)));
+        v.setImageViewBitmap(R.id.clock_print, plate);
         if (changing || loop) {
             // Frames and plate share one normalized full-face transform, even when a
             // launcher lays out the widget at a different size from its reported options.
@@ -223,18 +227,15 @@ public class WeatherClock extends AppWidgetProvider {
             }
             v.setDisplayedChild(R.id.widget_frames, 0);
         }
-        v.setViewVisibility(R.id.clock_time, custom ? View.GONE : View.VISIBLE);
+        v.setViewVisibility(R.id.clock_text_sculpt, !custom && sculpt ? View.VISIBLE : View.GONE);
+        v.setViewVisibility(R.id.clock_text_panel, !custom && !sculpt ? View.VISIBLE : View.GONE);
         v.setViewVisibility(R.id.clock_ink, custom ? View.VISIBLE : View.GONE);
-        if (custom)
+        if (custom) {
             clockOverlay(c, v, state);
-        else {
-            int left = Math.round((face.x0 + face.clockX * face.scale) * density);
-            int top = Math.round((face.y0 + (face.clockY - face.clockH * .09f) * face.scale) * density);
-            float size = face.scale * face.systemClockSize(DateFormat.is24HourFormat(c));
-            v.setViewPadding(R.id.clock_time, left, top, 0, 0);
-            v.setTextViewTextSize(R.id.clock_time, TypedValue.COMPLEX_UNIT_DIP, size);
-            v.setTextColor(R.id.clock_time, tint.ink());
-            v.setString(R.id.clock_time, "setTimeZone", r.zone);
+        } else {
+            int timeView = sculpt ? R.id.clock_time_sculpt : R.id.clock_time_panel;
+            v.setTextColor(timeView, tint.ink());
+            v.setString(timeView, "setTimeZone", r.zone);
         }
         Intent open = new Intent(c, MainActivity.class)
                               .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP)
@@ -248,10 +249,10 @@ public class WeatherClock extends AppWidgetProvider {
         int artLeft = sculpt ? 242 : 13, artRight = sculpt ? 588 : 313;
         int artTop = sculpt ? 12 : 14, artBottom = sculpt ? 317 : 257;
         v.setViewPadding(R.id.clock_hit_bounds,
-                Math.round((face.x0 + artLeft * face.scale) * density),
-                Math.round((face.y0 + artTop * face.scale) * density),
-                Math.round((face.w - face.x0 - artRight * face.scale) * density),
-                Math.round((face.h - face.y0 - artBottom * face.scale) * density));
+                Math.round((bounds.x0 + artLeft * bounds.scale) * density),
+                Math.round((bounds.y0 + artTop * bounds.scale) * density),
+                Math.round((bounds.w - bounds.x0 - artRight * bounds.scale) * density),
+                Math.round((bounds.h - bounds.y0 - artBottom * bounds.scale) * density));
         WeatherWidget.bindArtTap(c, v, R.id.clock_art_tap, id, sculpt ? TileClock.class : WeatherClock.class, city, d);
         try {
             mgr.updateAppWidget(id, v);

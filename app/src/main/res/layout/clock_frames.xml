@@ -4,143 +4,143 @@
         android:id="@id/weather_frame_0"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:scaleType="fitXY" />
+        android:scaleType="fitCenter" />
     <ImageView
         android:importantForAccessibility="no"
         android:id="@id/weather_frame_1"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:scaleType="fitXY" />
+        android:scaleType="fitCenter" />
     <ImageView
         android:importantForAccessibility="no"
         android:id="@id/weather_frame_2"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:scaleType="fitXY" />
+        android:scaleType="fitCenter" />
     <ImageView
         android:importantForAccessibility="no"
         android:id="@id/weather_frame_3"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:scaleType="fitXY" />
+        android:scaleType="fitCenter" />
     <ImageView
         android:importantForAccessibility="no"
         android:id="@id/weather_frame_4"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:scaleType="fitXY" />
+        android:scaleType="fitCenter" />
     <ImageView
         android:importantForAccessibility="no"
         android:id="@id/weather_frame_5"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:scaleType="fitXY" />
+        android:scaleType="fitCenter" />
     <ImageView
         android:importantForAccessibility="no"
         android:id="@id/weather_frame_6"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:scaleType="fitXY" />
+        android:scaleType="fitCenter" />
     <ImageView
         android:importantForAccessibility="no"
         android:id="@id/weather_frame_7"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:scaleType="fitXY" />
+        android:scaleType="fitCenter" />
     <ImageView
         android:importantForAccessibility="no"
         android:id="@id/weather_frame_8"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:scaleType="fitXY" />
+        android:scaleType="fitCenter" />
     <ImageView
         android:importantForAccessibility="no"
         android:id="@id/weather_frame_9"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:scaleType="fitXY" />
+        android:scaleType="fitCenter" />
     <ImageView
         android:importantForAccessibility="no"
         android:id="@id/weather_frame_10"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:scaleType="fitXY" />
+        android:scaleType="fitCenter" />
     <ImageView
         android:importantForAccessibility="no"
         android:id="@id/weather_frame_11"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:scaleType="fitXY" />
+        android:scaleType="fitCenter" />
     <ImageView
         android:importantForAccessibility="no"
         android:id="@id/weather_frame_12"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:scaleType="fitXY" />
+        android:scaleType="fitCenter" />
     <ImageView
         android:importantForAccessibility="no"
         android:id="@id/weather_frame_13"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:scaleType="fitXY" />
+        android:scaleType="fitCenter" />
     <ImageView
         android:importantForAccessibility="no"
         android:id="@id/weather_frame_14"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:scaleType="fitXY" />
+        android:scaleType="fitCenter" />
     <ImageView
         android:importantForAccessibility="no"
         android:id="@id/weather_frame_15"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:scaleType="fitXY" />
+        android:scaleType="fitCenter" />
     <ImageView
         android:importantForAccessibility="no"
         android:id="@id/weather_frame_16"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:scaleType="fitXY" />
+        android:scaleType="fitCenter" />
     <ImageView
         android:importantForAccessibility="no"
         android:id="@id/weather_frame_17"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:scaleType="fitXY" />
+        android:scaleType="fitCenter" />
     <ImageView
         android:importantForAccessibility="no"
         android:id="@id/weather_frame_18"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:scaleType="fitXY" />
+        android:scaleType="fitCenter" />
     <ImageView
         android:importantForAccessibility="no"
         android:id="@id/weather_frame_19"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:scaleType="fitXY" />
+        android:scaleType="fitCenter" />
     <ImageView
         android:importantForAccessibility="no"
         android:id="@id/weather_frame_20"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:scaleType="fitXY" />
+        android:scaleType="fitCenter" />
     <ImageView
         android:importantForAccessibility="no"
         android:id="@id/weather_frame_21"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:scaleType="fitXY" />
+        android:scaleType="fitCenter" />
     <ImageView
         android:importantForAccessibility="no"
         android:id="@id/weather_frame_22"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:scaleType="fitXY" />
+        android:scaleType="fitCenter" />
     <ImageView
         android:importantForAccessibility="no"
         android:id="@id/weather_frame_23"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:scaleType="fitXY" />
+        android:scaleType="fitCenter" />
 </merge>

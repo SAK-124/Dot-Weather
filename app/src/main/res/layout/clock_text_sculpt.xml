@@ -1,0 +1,23 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/clock_text_sculpt"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:visibility="gone">
+    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="322" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="55" android:orientation="horizontal" android:layoutDirection="ltr">
+        <FrameLayout android:layout_width="0dp" android:layout_height="match_parent"
+            android:layout_weight="80" />
+        <TextClock android:id="@+id/clock_time_sculpt"
+            android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="164"
+            android:gravity="center_vertical|left" android:includeFontPadding="false"
+            android:fontFamily="sans-serif-black" android:textStyle="bold"
+            android:singleLine="true" android:format12Hour="h:mm a" android:format24Hour="HH:mm"
+            android:autoSizeTextType="uniform" android:autoSizeMinTextSize="4dp"
+            android:autoSizeMaxTextSize="80dp" android:autoSizeStepGranularity="1dp" />
+        <FrameLayout android:layout_width="0dp" android:layout_height="match_parent"
+            android:layout_weight="356" />
+    </LinearLayout>
+    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="48" />
+</LinearLayout>
