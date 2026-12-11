@@ -84,6 +84,7 @@ final class WeatherData {
 
     private static final City KARACHI = new City(1174872, "Karachi", "Sindh, Pakistan", 24.8607, 67.0011);
     private static final long REFRESH_COOLDOWN = 15_000;
+    private static final long MANUAL_FRESH_FOR = 15 * 60_000;
     private static final long FRESH_FOR = 25 * 60_000;
     private static final Object[] WEATHER_LOCKS = new Object[16];
 
@@ -323,8 +324,6 @@ final class WeatherData {
     void setHaptics(boolean enabled) { preferences.edit().putBoolean("haptics", enabled).apply(); }
     boolean blackAppIcon() { return preferences.getBoolean("black_app_icon", false); }
     void setBlackAppIcon(boolean enabled) { preferences.edit().putBoolean("black_app_icon", enabled).apply(); }
-    boolean circleAppIcon() { return preferences.getBoolean("circle_app_icon", false); }
-    void setCircleAppIcon(boolean enabled) { preferences.edit().putBoolean("circle_app_icon", enabled).apply(); }
     int previewIndex() {
         int saved = preferences.getInt("weather_preview_index", 0);
         return saved >= 0 && saved < WeatherPreview.ALL.size() ? saved : 0;
@@ -482,11 +481,13 @@ final class WeatherData {
             Day today = stored == null ? null : stored.dayFor(null);
             boolean needsHourlyUpgrade = stored != null && !cached.failed() && today != null && today.hours().isEmpty()
                     && !preferences.contains("hourly_attempt_" + city.id());
-            if (Thread.currentThread().isInterrupted()
-                    || (!needsHourlyUpgrade && isRecent(now, lastAttempt, REFRESH_COOLDOWN))
-                    || (!force && !cached.failed() && cached.forecast() != null
-                        && today != null && !today.hours().isEmpty()
-                        && isRecent(now, cached.forecast().fetchedAt(), FRESH_FOR))) {
+            // Current conditions are sampled at 15-minute intervals by Open-Meteo.
+            // Share a fresh result across pull-to-refresh, app resume, and widget jobs.
+            long maxAge = force ? MANUAL_FRESH_FOR : FRESH_FOR;
+            boolean fresh = !cached.failed() && today != null && !today.hours().isEmpty()
+                    && isRecent(now, stored.fetchedAt(), maxAge);
+            if (Thread.currentThread().isInterrupted() || fresh
+                    || (!needsHourlyUpgrade && isRecent(now, lastAttempt, REFRESH_COOLDOWN))) {
                 return cached;
             }
 
@@ -495,6 +496,10 @@ final class WeatherData {
                 JSONObject response = OpenMeteoApi.fetchForecast(city);
                 long received = System.currentTimeMillis();
                 Forecast forecast = OpenMeteoApi.parseForecast(city, response, received);
+                Day receivedToday = forecast.dayFor(null);
+                if (!Double.isFinite(forecast.temperature()) || receivedToday == null || receivedToday.hours().isEmpty()) {
+                    throw new JSONException("Weather response is missing today's forecast");
+                }
                 preferences.edit().putString("forecast_" + city.id(), response.toString())
                         .putLong("fetched_" + city.id(), received).putBoolean("failed_" + city.id(), false).apply();
                 return new Reading(forecast, false);
