@@ -2,7 +2,7 @@
 
 Dot Weather is a playful, bold Android weather app inspired by Nothing’s dot-matrix design. The dots move, the colors change with the weather, and the temperature is big enough to read at a glance.
 
-**[Download Dot Weather v0.3.2 for Android](https://github.com/SAK-124/Dot-Weather/releases/download/v0.3.2/Dot-Weather-v0.3.2.apk)** · Android 8.0 or newer
+**[Download Dot Weather for Android](https://github.com/SAK-124/Dot-Weather/releases/latest)** · Android 8.0 or newer
 
 <p>
   <img src="docs/screenshots/weather.png" width="245" alt="Dot Weather dashboard with animated drizzle drawn in dots">
@@ -16,7 +16,7 @@ The original Glass, Solid, and Compact cards live under **Settings → Widgets �
 
 ## Build from source
 
-The [v0.3.2 release](https://github.com/SAK-124/Dot-Weather/releases/tag/v0.3.2) includes the installable APK and source code.
+See the [changelog](CHANGELOG.md) for version highlights and [GitHub Releases](https://github.com/SAK-124/Dot-Weather/releases) for APKs and source archives.
 
 Use JDK 17 and Android SDK 36, then run:
 
