@@ -9,18 +9,23 @@ final class PosterGlyph {
     private static final int SAMPLES = 144;
 
     static boolean animated(DotGlyph.Icon icon) {
-        return switch (icon) {
-            case CLEAR, PARTLY_DAY, PARTLY_NIGHT, OVERCAST, MOSTLY_CLOUDY,
-                    SPARSE_DRIZZLE, DRIZZLING, DENSE_DRIZZLE, LIGHT_RAIN, RAINY, HEAVY_RAIN,
-                    LIGHT_SNOW, SNOWFALL, BLIZZARD -> true;
-            default -> false;
-        };
+        return icon == DotGlyph.Icon.CLEAR || icon == DotGlyph.Icon.MOSTLY_SUNNY
+                || icon == DotGlyph.Icon.PARTLY_DAY || IdleMotion.rain(icon) || IdleMotion.snow(icon);
+    }
+
+    private static boolean shimmer(DotGlyph.Icon icon) {
+        return icon == DotGlyph.Icon.PARTLY_NIGHT || icon == DotGlyph.Icon.OVERCAST
+                || icon == DotGlyph.Icon.MOSTLY_CLOUDY;
+    }
+
+    static boolean moving(DotGlyph.Icon icon) {
+        return animated(icon) || shimmer(icon);
     }
 
     static MatrixFrame at(DotGlyph.Icon icon, long elapsed, boolean experimental) {
         int n = icon.ordinal();
         if (CLOUDS[n] == null) CLOUDS[n] = cloud(icon);
-        if (!experimental || !animated(icon)) {
+        if (!experimental || !moving(icon)) {
             if (STILL[n] == null) STILL[n] = compose(icon, icon.rest, 0, false);
             return STILL[n];
         }
@@ -34,18 +39,22 @@ final class PosterGlyph {
     }
 
     static boolean accent(DotGlyph.Icon icon, int cell) {
-        if (icon == DotGlyph.Icon.HAILSTORM || icon == DotGlyph.Icon.SEVERE_STORM)
-            return cell / MatrixFrame.SIDE >= 17 && DotGlyph.Icon.STORM.rest.levels[cell] != 0;
-        return icon != DotGlyph.Icon.CLEAR && icon != DotGlyph.Icon.LOADING
-                && (CLOUDS[icon.ordinal()] == null || CLOUDS[icon.ordinal()].levels[cell] == 0);
+        if ((icon == DotGlyph.Icon.HAILSTORM || icon == DotGlyph.Icon.SEVERE_STORM) && cell / MatrixFrame.SIDE >= 17)
+            return DotGlyph.Icon.STORM.rest.levels[cell] != 0;
+        MatrixFrame cloud = CLOUDS[icon.ordinal()];
+        boolean cloudDot = cloud != null && cloud.levels[cell] != 0;
+        if (icon == DotGlyph.Icon.MOSTLY_SUNNY) return cloudDot;
+        return icon != DotGlyph.Icon.CLEAR && icon != DotGlyph.Icon.LOADING && !cloudDot;
     }
 
     private static MatrixFrame compose(DotGlyph.Icon icon, MatrixFrame base, long time, boolean animate) {
         boolean partly = icon == DotGlyph.Icon.PARTLY_DAY || icon == DotGlyph.Icon.PARTLY_NIGHT;
-        boolean cloudOnly = icon == DotGlyph.Icon.OVERCAST || icon == DotGlyph.Icon.MOSTLY_CLOUDY;
+        boolean cloudOnly = shimmer(icon);
         boolean clear =
                 icon == DotGlyph.Icon.CLEAR || icon == DotGlyph.Icon.NIGHT || icon == DotGlyph.Icon.LOADING;
         if (clear) return base;
+        if (icon == DotGlyph.Icon.MOSTLY_SUNNY || icon == DotGlyph.Icon.MOSTLY_CLEAR)
+            return layerPuffs(base, CLOUDS[icon.ordinal()]);
         MatrixFrame image = new MatrixFrame();
         System.arraycopy(base.levels, 0, image.levels, 0, base.levels.length);
         for (DotGlyph.Cell led : icon.cells)
@@ -75,18 +84,39 @@ final class PosterGlyph {
         return image;
     }
 
+    private static MatrixFrame layerPuffs(MatrixFrame sky, MatrixFrame clouds) {
+        MatrixFrame frame = new MatrixFrame();
+        int side = MatrixFrame.SIDE;
+        System.arraycopy(sky.levels, 0, frame.levels, 0, sky.levels.length);
+        // Give the two clouds a one-dot gap from any sun ray or crescent behind them.
+        for (int i = side; i < sky.levels.length - side; i++) {
+            if (clouds.levels[i] == 0) continue;
+            frame.levels[i - side] = frame.levels[i + side] = 0;
+            if (i % side > 0) frame.levels[i - 1] = 0;
+            if (i % side < side - 1) frame.levels[i + 1] = 0;
+        }
+        for (int i = 0; i < clouds.levels.length; i++)
+            if (clouds.levels[i] != 0) frame.levels[i] = clouds.levels[i];
+        return frame;
+    }
+
     private static MatrixFrame cloud(DotGlyph.Icon icon) {
         MatrixFrame result = new MatrixFrame();
-        if (icon == DotGlyph.Icon.MOSTLY_CLOUDY) {
-            for (DotGlyph.Cell cell : icon.cells)
-                result.place(cell.x(), cell.y(), cell.y() < -3 ? .43f : .64f + cell.tone() * .32f);
+        if (icon == DotGlyph.Icon.MOSTLY_CLOUDY || icon == DotGlyph.Icon.OVERCAST
+                || icon == DotGlyph.Icon.MOSTLY_SUNNY || icon == DotGlyph.Icon.MOSTLY_CLEAR) {
+            for (DotGlyph.Cell cell : icon.cells) {
+                if (!cell.cloud()) continue;
+                float tone = .64f + cell.tone() * .32f;
+                if (icon == DotGlyph.Icon.MOSTLY_CLOUDY && cell.y() < -3) tone = .43f;
+                result.place(cell.x(), cell.y(), tone);
+            }
             return result;
         }
         if (icon == DotGlyph.Icon.CLEAR || icon == DotGlyph.Icon.NIGHT || icon == DotGlyph.Icon.LOADING)
             return result;
         boolean partly = icon == DotGlyph.Icon.PARTLY_DAY || icon == DotGlyph.Icon.PARTLY_NIGHT;
-        float scale = partly ? .80f : 1f;
-        float cx = partly ? -2.8f : 0, cy = partly ? 4 : icon == DotGlyph.Icon.OVERCAST ? 0 : -4.8f;
+        float scale = partly ? .80f : .86f;
+        float cx = partly ? -2.8f : 0f, cy = partly ? 4 : -3.8f;
         for (int y = -14; y <= 14; y++)
             for (int x = -14; x <= 14; x++) {
                 float u = (x - cx) / scale, v = (y - cy) / scale;

@@ -56,7 +56,7 @@ final class ForecastArt extends View {
             }
         } else
             c.drawRoundRect(0, 0, w, h, size * .27f, size * .27f, ink);
-        float pitch = size / (hero ? 23f : 29f);
+        float pitch = size / (hero ? 26f : 29f);
         for (int i = 0; i < pixels.levels.length; i++) {
             int level = pixels.levels[i] & 255;
             if (level == 0)

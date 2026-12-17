@@ -82,7 +82,8 @@ final class TemperaturePlot extends View {
         setContentDescription("Hourly temperature chart. " + range
                 + (selected < 0 ? ""
                                 : ". " + CLOCK.format(hours.get(selected).time()) + ", "
-                                        + display.degrees(hours.get(selected).temperature())));
+                                        + display.degrees(hours.get(selected).temperature()) + ", feels like "
+                                        + display.degrees(hours.get(selected).feelsLike())));
         invalidate();
     }
 
@@ -93,7 +94,7 @@ final class TemperaturePlot extends View {
         return dp(44) + (getWidth() - dp(63)) * i / Math.max(1, hours.size() - 1);
     }
     private float yAt(double t) {
-        return getHeight() - dp(35) - (float) ((t - axisLow) / (axisHigh - axisLow)) * (getHeight() - dp(116));
+        return getHeight() - dp(35) - (float) ((t - axisLow) / (axisHigh - axisLow)) * (getHeight() - dp(129));
     }
     private void text(Canvas c, String s, float x, float y, int color, float sp, Paint.Align align) {
         p.setColor(color);
@@ -121,6 +122,7 @@ final class TemperaturePlot extends View {
             WeatherData.Hour hour = hours.get(selected);
             p.setColor(WHITE);
             AngularDigits.draw(c, p, display.degrees(hour.temperature()), dp(16), dp(31), dp(30) / 80f);
+            text(c, "FEELS LIKE " + display.degrees(hour.feelsLike()), dp(16), dp(76), SUBTLE, 10, Paint.Align.LEFT);
             text(c, CLOCK.format(hour.time()), w - dp(18), dp(24), colors.accent(), 17, Paint.Align.RIGHT);
         }
         text(c, range, w - dp(18), dp(52), WHITE, 12, Paint.Align.RIGHT);

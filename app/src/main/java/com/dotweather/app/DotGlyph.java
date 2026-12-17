@@ -75,6 +75,20 @@ final class DotGlyph {
             "#::,,,,,,,,,,,,,,,,,,,#",
             ".#,,,,,,,,,,,,,,,,,,,#",
             "..###################");
+    private static final Pattern OVERCAST_BANK = new Pattern(-13, -7,
+            "...........######",
+            ".........##########",
+            "........############",
+            "....###.############",
+            "...##################..###",
+            "..#########################",
+            ".##########################",
+            "###########################",
+            ".##########################",
+            ".##########oooo############",
+            "..######ooooooooooo#######",
+            "...###ooooooooooooooo####",
+            ".....##################");
     private static final Pattern SMALL_CLOUD = new Pattern(-11, -1,
             ".....######",
             "....#::::::#",
@@ -99,10 +113,10 @@ final class DotGlyph {
             "..+.......+",
             "......+",
             "......+");
-    private static final Pattern PARTLY_MOON = new Pattern(-1, -10,
-            "...##.......+",
-            "..##.......+++",
-            ".#o#........+",
+    private static final Pattern PARTLY_MOON = new Pattern(2, -10,
+            "...##",
+            "..##",
+            ".#o#",
             ".#o#",
             "#oo#",
             "#ooo#",
@@ -134,8 +148,8 @@ final class DotGlyph {
             ".......+++++",
             "......+..+..+",
             ".........+");
-    private static final Pattern LIGHT_FLAKES = new Pattern(-8, 4,
-            ".+.............+", "+++...........+++", ".+.............+");
+    private static final Pattern LIGHT_FLAKES = new Pattern(-7, 3,
+            ".+", "+++", ".+", "", "", ".............+", "............+++", ".............+");
     private static final Pattern SNOW_SQUALL = new Pattern(-10, 3,
             "..+...............+", ".+++.....+.......+++",
             "..+.....+++.......+", ".........+",
@@ -190,6 +204,52 @@ final class DotGlyph {
             ".........++++......++", "........+++++++", "..++........++",
             "..++.......++....++", "......++..++.....++",
             "......++.++", "........+....++", ".............++");
+    static final int MOSTLY_SUN_Y = -3;
+    private static final Pattern SMALL_PUFFS = new Pattern(-13, 3,
+            ".....###",
+            "....#####",
+            "..##o#####",
+            ".##########........###",
+            "############......#####",
+            ".##########.....##.#####",
+            "...............##########",
+            "...............##########",
+            "................########");
+    private static final Pattern FROST = new Pattern(-10, 3,
+            "..++++++++++....+","..............+.+.+","+++++++++++....+++","..............+.+.+",
+            "....++++++++....+", "", "..++++++++++++++++");
+    private static final Pattern MIST_DROPS = new Pattern(-6, 4, "+.......+", "", "", "....+.......+");
+    private static final Pattern DENSE_DROPS = new Pattern(-9, 3,
+            "+....+....+....+", "", "...+....+....+....+", "", "+....+....+....+");
+    private static final Pattern LIGHT_DROPS = new Pattern(-7, 4,
+            ".+..........+", "+..........+", ".......+", "......+", "", "...+", "..+");
+    private static final Pattern ICE_DRIZZLE = new Pattern(-8, 3,
+            "+.....+.......+", ".............+++", "..............+", "...+.....+", "", "+.....+");
+    private static final Pattern DENSE_ICE_DRIZZLE = new Pattern(-9, 3,
+            "+....+....+.....+", "...............+++", "..+....+....+...+", "", "+....+....+....+", "...+....+");
+    private static final Pattern ICE_RAIN = new Pattern(-8, 3,
+            "..+.....+......+", ".+.....+......+++", "+.....+........+", "...........+", "....+.....+", "...+.....+", "..+");
+    private static final Pattern HEAVY_ICE_RAIN = new Pattern(-9, 3,
+            "..+....+....+....+", ".+....+....+....+++", "+....+....+......+", "....+....+....+",
+            "...+....+....+....+", "..+....+....+....+", ".+....+....+....+");
+    private static final Pattern GRAIN_DOTS = new Pattern(-8, 3,
+            "..+.......+....+", "......+", "+.............+", "....+....+", "................+", ".......+....+", "..+");
+    private static final Pattern BRIEF_RAIN = new Pattern(-7, 3,
+            "...+..+", "..+..+", ".+..+", "..........+..+", ".........+..+", "........+..+");
+    private static final Pattern RAIN_BANDS = new Pattern(-9, 3,
+            "...+..+..+.....+..+", "..+..+..+.....+..+", ".+..+..+.....+..+", "............+..+",
+            ".....+..+..+", "....+..+..+", "...+..+..+");
+    private static final Pattern SQUALL = new Pattern(-10, 3,
+            "....+.++..+.++..+.++", "...+.++..+.++..+.++", "..+.++..+.++..+.++", ".+.++..+.++..+.++",
+            "......+.++..+.++", ".....+.++..+.++", "....+.++..+.++", "...+.++..+.++");
+    private static final Pattern FLURRY = new Pattern(-8, 3,
+            "...+.........+", "..+++.......+++", "...+.........+", "........+", ".......+++", "........+");
+    private static final Pattern FLURRIES = new Pattern(-10, 3,
+            "..+.......+.......+", ".+++.....+++.....+++", "..+.......+.......+", "......+.......+",
+            ".....+++.....+++", "......+.......+", "..+.......+", ".+++.....+++", "..+.......+");
+    private static final Pattern DOUBLE_BOLT = new Pattern(-8, 2,
+            ".....++++.....+++", "....++++.....+++", "...++++.....+++", "..++++.....+++++", ".+++++++......+",
+            ".....++......+", "....++......+", "...++", "..++", ".+");
     private static final Pattern UNKNOWN = new Pattern(-4, 0,
             "+...+...+");
     private static final String[][] DIGITS = {
@@ -220,39 +280,53 @@ final class DotGlyph {
     private final LruCache<Integer, int[]> otherLetters = new LruCache<>(64);
     private static final String[] DEGREE = {"0110","1001","0110"};
 
-    private record Pattern(int left, int top, String... rows) {}
+    private record Pattern(int left, int top, String... rows) {
+        Pattern higher(int rowsUp) { return new Pattern(left, top - rowsUp, rows); }
+    }
     record Cell(int x, int y, boolean accent, boolean cloud, float tone) {}
 
     enum Icon {
-        CLEAR(SUN), NIGHT(MOON, HORIZON),
+        CLEAR(null, 0, SUN), NIGHT(null, 0, MOON, HORIZON),
+        MOSTLY_SUNNY(SMALL_PUFFS, 0, SUN.higher(-MOSTLY_SUN_Y)),
+        MOSTLY_CLEAR(SMALL_PUFFS, 0, MOON.higher(3)),
         PARTLY_DAY(SMALL_CLOUD, 0, PARTLY_SUN), PARTLY_NIGHT(SMALL_CLOUD, 0, PARTLY_MOON),
-        MOSTLY_CLOUDY(BANKS, 0, null), OVERCAST(CLOUD, 0, null), MIST(CLOUD, -6, FOG), SPARSE_DRIZZLE(CLOUD, -6, new Pattern(-6, 4, "+.......+", "", "", "....+.......+")), DRIZZLING(CLOUD, -6, DRIZZLE),
-        DENSE_DRIZZLE(CLOUD, -6, new Pattern(-9, 3, "+....+....+....+", "", "...+....+....+....+", "", "+....+....+....+")),
-        LIGHT_RAIN(CLOUD, -6, new Pattern(-7, 4, ".+..........+", "+..........+", ".......+", "......+", "", "...+", "..+")),
-        RAINY(CLOUD, -6, RAIN), HEAVY_RAIN(CLOUD, -6, DOWNPOUR), LIGHT_SNOW(CLOUD, -6, LIGHT_FLAKES), SNOWFALL(CLOUD, -6, SNOW), BLIZZARD(CLOUD, -6, SNOW_SQUALL), STORM(CLOUD, -6, BOLT),
-        HAILSTORM(CLOUD, -6, HAIL_BOLT), SEVERE_STORM(CLOUD, -6, SEVERE_BOLT),
-        LOADING(UNKNOWN);
+        MOSTLY_CLOUDY(BANKS, 0),
+        OVERCAST(OVERCAST_BANK, 0),
+        MIST(CLOUD, -6, FOG),
+        RIME(CLOUD, -6, FROST),
+        SPARSE_DRIZZLE(CLOUD, -6, MIST_DROPS),
+        DRIZZLING(CLOUD, -6, DRIZZLE),
+        DENSE_DRIZZLE(CLOUD, -6, DENSE_DROPS),
+        FREEZING_DRIZZLE(CLOUD, -6, ICE_DRIZZLE),
+        DENSE_FREEZING_DRIZZLE(CLOUD, -6, DENSE_ICE_DRIZZLE),
+        LIGHT_RAIN(CLOUD, -6, LIGHT_DROPS),
+        RAINY(CLOUD, -6, RAIN),
+        HEAVY_RAIN(CLOUD, -6, DOWNPOUR),
+        FREEZING_RAIN(CLOUD, -6, ICE_RAIN),
+        HEAVY_FREEZING_RAIN(CLOUD, -6, HEAVY_ICE_RAIN),
+        LIGHT_SNOW(CLOUD, -6, LIGHT_FLAKES),
+        SNOWFALL(CLOUD, -6, SNOW),
+        BLIZZARD(CLOUD, -6, SNOW_SQUALL),
+        GRAINS(CLOUD, -6, GRAIN_DOTS),
+        LIGHT_SHOWERS(CLOUD, -6, BRIEF_RAIN),
+        SHOWERS(CLOUD, -6, RAIN_BANDS),
+        VIOLENT_SHOWERS(CLOUD, -6, SQUALL),
+        SNOW_SHOWERS(CLOUD, -6, FLURRY),
+        HEAVY_SNOW_SHOWERS(CLOUD, -6, FLURRIES),
+        STORM(CLOUD, -6, BOLT),
+        HAILSTORM(CLOUD, -6, HAIL_BOLT),
+        HEAVY_STORM(CLOUD, -6, DOUBLE_BOLT),
+        SEVERE_STORM(CLOUD, -6, SEVERE_BOLT),
+        LOADING(null, 0, UNKNOWN);
 
         final Cell[] cells;
         final MatrixFrame rest = new MatrixFrame();
 
-        Icon(Pattern first, Pattern second) {
-            List<Cell> iconCells = new ArrayList<>();
-            add(iconCells, first, 0, false);
-            add(iconCells, second, 0, false);
-            cells = iconCells.toArray(new Cell[0]);
-            for (Cell cell : cells) rest.place(cell.x(), cell.y(), cell.tone());
-        }
-
-        Icon(Pattern pattern) {
-            this(null, 0, pattern);
-        }
-
-        Icon(Pattern cloud, int offset, Pattern extra) {
-            List<Cell> iconCells = new ArrayList<>();
-            if (cloud != null) add(iconCells, cloud, offset, true);
-            if (extra != null) add(iconCells, extra, 0, false);
-            cells = iconCells.toArray(new Cell[0]);
+        Icon(Pattern cloud, int offset, Pattern... details) {
+            List<Cell> points = new ArrayList<>();
+            if (cloud != null) add(points, cloud, offset, true);
+            for (Pattern detail : details) add(points, detail, 0, false);
+            cells = points.toArray(new Cell[0]);
             for (Cell cell : cells) rest.place(cell.x(), cell.y(), cell.tone());
         }
 
@@ -278,24 +352,39 @@ final class DotGlyph {
     }
 
     static Icon icon(int code, boolean day) {
-        if (code == 0 || code == 1) return day ? Icon.CLEAR : Icon.NIGHT;
-        if (code == 2) return day ? Icon.PARTLY_DAY : Icon.PARTLY_NIGHT;
-        if (code == WeatherData.MOSTLY_CLOUDY) return Icon.MOSTLY_CLOUDY;
-        if (code == 3) return Icon.OVERCAST;
-        if (code == 45 || code == 48) return Icon.MIST;
-        if (code == 95) return Icon.STORM;
-        if (code == 96) return Icon.HAILSTORM;
-        if (code == 99) return Icon.SEVERE_STORM;
-        if (code == 51 || code == 56) return Icon.SPARSE_DRIZZLE;
-        if (code == 55 || code == 57) return Icon.DENSE_DRIZZLE;
-        if (code >= 51 && code <= 57) return Icon.DRIZZLING;
-        if (code == 71 || code == 77 || code == 85) return Icon.LIGHT_SNOW;
-        if (code == 75 || code == 86) return Icon.BLIZZARD;
-        if ((code >= 71 && code <= 77) || code == 85 || code == 86) return Icon.SNOWFALL;
-        if (code == 61 || code == 66 || code == 80) return Icon.LIGHT_RAIN;
-        if (code == 63 || code == 81) return Icon.RAINY;
-        if (code == 65 || code == 67 || code == 82) return Icon.HEAVY_RAIN;
-        return Icon.LOADING;
+        return switch (code) {
+            case 0 -> day ? Icon.CLEAR : Icon.NIGHT;
+            case 1 -> day ? Icon.MOSTLY_SUNNY : Icon.MOSTLY_CLEAR;
+            case 2 -> day ? Icon.PARTLY_DAY : Icon.PARTLY_NIGHT;
+            case WeatherData.MOSTLY_CLOUDY -> Icon.MOSTLY_CLOUDY;
+            case 3 -> Icon.OVERCAST;
+            case 45 -> Icon.MIST;
+            case 48 -> Icon.RIME;
+            case 51 -> Icon.SPARSE_DRIZZLE;
+            case 53 -> Icon.DRIZZLING;
+            case 55 -> Icon.DENSE_DRIZZLE;
+            case 56 -> Icon.FREEZING_DRIZZLE;
+            case 57 -> Icon.DENSE_FREEZING_DRIZZLE;
+            case 61 -> Icon.LIGHT_RAIN;
+            case 63 -> Icon.RAINY;
+            case 65 -> Icon.HEAVY_RAIN;
+            case 66 -> Icon.FREEZING_RAIN;
+            case 67 -> Icon.HEAVY_FREEZING_RAIN;
+            case 71 -> Icon.LIGHT_SNOW;
+            case 73 -> Icon.SNOWFALL;
+            case 75 -> Icon.BLIZZARD;
+            case 77 -> Icon.GRAINS;
+            case 80 -> Icon.LIGHT_SHOWERS;
+            case 81 -> Icon.SHOWERS;
+            case 82 -> Icon.VIOLENT_SHOWERS;
+            case 85 -> Icon.SNOW_SHOWERS;
+            case 86 -> Icon.HEAVY_SNOW_SHOWERS;
+            case 95 -> Icon.STORM;
+            case 96 -> Icon.HAILSTORM;
+            case 97 -> Icon.HEAVY_STORM;
+            case 99 -> Icon.SEVERE_STORM;
+            default -> Icon.LOADING;
+        };
     }
 
     private final Paint paint = new Paint();

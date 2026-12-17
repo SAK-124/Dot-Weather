@@ -61,11 +61,13 @@ public final class MainActivity extends Activity {
     private ScrollView homeScroll;
     private ForecastPager pager;
     private ForecastDetails details;
+    private CityDataLoader<AirQuality.Reading> airQuality;
     private java.time.LocalDate selectedDate;
     private android.window.OnBackInvokedCallback detailBack;
 
-    private final android.os.Handler solarClock = new android.os.Handler(android.os.Looper.getMainLooper());
-    private final Runnable sunriseOrSunset = () -> {
+    private static final long STALE_AFTER = 60 * 60_000L;
+    private final android.os.Handler screenClock = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable updateConditions = () -> {
         this.reading = this.data.reading(this.city);
         showReading();
         refresh(false);
@@ -126,6 +128,8 @@ public final class MainActivity extends Activity {
             reading = data.reading(city);
             showReading();
             refresh(false);
+        } else if (pager.detailsOpen()) {
+            updateAirQuality(true);
         }
     }
 
@@ -160,12 +164,14 @@ public final class MainActivity extends Activity {
         homeScroll.setFillViewport(true);
         homeScroll.setVerticalScrollBarEnabled(false);
         details = new ForecastDetails(this, () -> {TouchFeedback.tick(details); refresh(true);});
+        airQuality = new CityDataLoader<>(this, NETWORK, AirQuality::load, details::showAirQuality);
         pager = new ForecastPager(this, homeScroll, details, new ForecastPager.Actions() {
             public void prepareDetails(){MainActivity.this.prepareDetails();}
             public void refresh() { MainActivity.this.refresh(true); }
             public boolean refreshing() { return updating; }
             public void pageChanged(boolean open) {
                 registerDetailBack(open);
+                updateAirQuality(open);
                 WeatherPalette palette = open ? details.currentPalette() : dashboard.currentPalette();
                 pager.theme(palette);
                 applySystemBarPalette(palette);
@@ -244,18 +250,21 @@ public final class MainActivity extends Activity {
     @Override protected void onPause() {
         super.onPause();
         pager.closePicker();
+        updateAirQuality(false);
         dashboard.stopRefreshFeedback();
         resumed = false;
-        solarClock.removeCallbacks(sunriseOrSunset);
+        screenClock.removeCallbacks(updateConditions);
     }
 
     private void scrubPicker() {
         if (!pager.pickerTouchActive()) { showPicker(); return; }
         java.util.ArrayList<String> labels = new java.util.ArrayList<>();
         if (explorer) {
-            for (WeatherPreview sky : WeatherPreview.ALL) labels.add(sky.name());
-            pager.beginPicker(labels, data.previewIndex(), index -> WeatherPreview.ALL.get(index).animated(),
-                    this::selectPreview);
+            boolean day = data.previewDay();
+            for (int index = 0; index < WeatherPreview.ALL.size(); index++)
+                labels.add(WeatherPreview.at(index, day).name());
+            pager.beginPicker(labels, data.previewIndex(), index -> showsMotion(WeatherPreview.at(index, day)),
+                    index -> selectPreview(index, day));
         } else {
             List<WeatherData.City> saved = data.cities();
             int current = 0;
@@ -267,10 +276,14 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void selectPreview(int index) {
-        if (data.previewIndex() == index) return;
+    private boolean showsMotion(WeatherPreview sky) {
+        return data.liveWeatherAnimations() && android.animation.ValueAnimator.areAnimatorsEnabled() && sky.animated();
+    }
+
+    private void selectPreview(int index, boolean day) {
+        if (data.previewIndex() == index && data.previewDay() == day) return;
         dashboard.expectWeatherSelection();
-        data.selectPreview(index);
+        data.selectPreview(index, day);
         selectedDate = null;
         showReading();
         WeatherWidget.updateAll(this, false);
@@ -284,33 +297,66 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void showPicker(){
-        if(!explorer){showCities();return;}
-        BottomSheet sheet=new BottomSheet(this, "Weather preview", PAPER, INK, LINE, MEDIUM);
-        for(int i=0;i<WeatherPreview.ALL.size();i++){
-            int index=i;
-            WeatherPreview sky = WeatherPreview.ALL.get(i);
+    private void showPicker() {
+        if (!explorer) {
+            showCities();
+            return;
+        }
+        BottomSheet sheet = new BottomSheet(this, "Weather preview", PAPER, INK, LINE, MEDIUM);
+        LinearLayout header = row();
+        header.setPadding(0, 0, 0, dp(10));
+        header.addView(label("Time of day", 15, INK, MEDIUM), weighted(1));
+        DotChoices phase = new DotChoices(this, data.previewDay() ? 0 : 1, INK, 70, 40);
+        for (boolean daytime : new boolean[]{true, false}) {
+            String title = daytime ? "Day" : "Night";
+            TextView option = label(title, 14, INK, MEDIUM);
+            option.setGravity(Gravity.CENTER);
+            option.setMinHeight(dp(48));
+            phase.addOption(option, title, () -> {
+                selectPreview(data.previewIndex(), daytime);
+                fillWeatherPicker(sheet);
+            });
+        }
+        header.addView(phase, new LinearLayout.LayoutParams(dp(158), -2));
+        sheet.pinAboveScroll(header);
+        fillWeatherPicker(sheet);
+        sheet.open();
+        sheet.scroll.post(() -> {
+            View selected = sheet.body.getChildAt(data.previewIndex());
+            sheet.scroll.scrollTo(0, selected.getTop() - sheet.scroll.getHeight() / 3);
+        });
+    }
+
+    private void fillWeatherPicker(BottomSheet sheet) {
+        boolean day = data.previewDay();
+        sheet.body.removeAllViews();
+        for (int i = 0; i < WeatherPreview.ALL.size(); i++) {
+            int index = i;
+            WeatherPreview sky = WeatherPreview.at(i, day);
             boolean selected = i == data.previewIndex();
+            boolean animated = showsMotion(sky);
             LinearLayout option = row();
-            option.setPadding(dp(10), 0, dp(10), 0);
-            option.setMinimumHeight(dp(44));
-            option.setBackground(touchSurface(selected ? INK : Color.TRANSPARENT, LINE, 7));
-            option.addView(label(sky.name(), 14, selected ? PAPER : INK, null), weighted(1));
-            if (sky.animated()) {
+            option.setPadding(dp(8), dp(5), dp(12), dp(5));
+            option.setMinimumHeight(dp(52));
+            option.setBackground(touchSurface(selected ? INK : Color.TRANSPARENT, Color.TRANSPARENT, 9));
+            LinearLayout.LayoutParams icon = new LinearLayout.LayoutParams(dp(36), dp(36));
+            icon.rightMargin = dp(12);
+            option.addView(new ForecastArt(this, sky.code(), day, false), icon);
+            option.addView(label(sky.name(), 15, selected ? PAPER : INK, MEDIUM), weighted(1));
+            if (animated) {
                 TextView badge = label("Animated", 11, selected ? PAPER : MUTED, MEDIUM);
                 badge.setPadding(dp(6), 0, 0, 0);
                 option.addView(badge);
             }
             option.setSelected(selected);
             option.setFocusable(true);
-            option.setContentDescription(sky.name() + (sky.animated() ? ", animated" : ""));
+            option.setContentDescription(sky.name() + (animated ? ", animated" : ""));
             TouchFeedback.onClick(option, v -> {
                 sheet.dialog.dismiss();
-                selectPreview(index);
+                selectPreview(index, day);
             });
-            sheet.body.addView(option,fillWrap());
+            sheet.body.addView(option, fillWrap());
         }
-        sheet.open();
     }
 
     private void switchCity(WeatherData.City selected) {
@@ -363,7 +409,14 @@ public final class MainActivity extends Activity {
         DotGlyph.Icon sky=f==null?DotGlyph.Icon.LOADING:selectedDate!=null && day!=null?DotGlyph.icon(day.code(),true):DotGlyph.icon(f.code(),f.day());
         details.update(city,f,day,data.display(),WeatherPalette.of(sky));
         detailsDirty=false;
+        updateAirQuality(pager.detailsOpen());
     }
+    private void updateAirQuality(boolean open) {
+        boolean live = open && resumed && !explorer && selectedDate == null && reading.forecast() != null;
+        if (live) airQuality.load(city);
+        else airQuality.cancel();
+    }
+
     private void showReading(boolean refreshed) {
         WeatherData.Display display = data.display();
         WeatherData.Reading shown=shownReading();
@@ -377,16 +430,20 @@ public final class MainActivity extends Activity {
         if(details.getVisibility()==View.VISIBLE) prepareDetails();
         homeScroll.invalidate();
         if (!pager.detailsOpen()) applySystemBarPalette(colors);
-        solarClock.removeCallbacks(sunriseOrSunset);
+        screenClock.removeCallbacks(updateConditions);
         if (resumed && !isFinishing() && !isDestroyed()) {
             long now = System.currentTimeMillis();
-            long next = Daylight.nextChange(city,now);
+            WeatherData.Day today = forecast == null ? null : forecast.dayFor(null);
+            long next = today == null || explorer ? Daylight.nextChange(city, now)
+                    : Daylight.nextChange(city, now, forecast.zone(), today.sunrise(), today.sunset());
             if (forecast != null) {
                 long midnight = java.time.LocalDate.now(forecast.zone()).plusDays(1).atStartOfDay(forecast.zone())
                         .toInstant().toEpochMilli();
                 next = Math.min(next, midnight);
+                long staleAt = sourceTime(forecast) + STALE_AFTER;
+                if (!explorer && staleAt > now) next = Math.min(next, staleAt);
             }
-            solarClock.postDelayed(sunriseOrSunset, next - now + 1000);
+            screenClock.postDelayed(updateConditions, next - now + 1000);
         }
         showStatus();
     }
@@ -404,6 +461,10 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private static long sourceTime(WeatherData.Forecast forecast) {
+        return forecast.validAt() > 0 ? forecast.validAt() : forecast.fetchedAt();
+    }
+
     private void showStatus() {
         WeatherData.Forecast f = reading.forecast();
         String title;
@@ -411,8 +472,13 @@ public final class MainActivity extends Activity {
         else if(updating && f==null) title="Fetching "+city.name();
         else if (updating) title=getString(R.string.status_updating);
         else if (f==null) title=getString(R.string.status_unavailable);
-        else if (reading.failed()) title=getString(R.string.status_saved);
-        else title=getString(R.string.status_updated,Instant.ofEpochMilli(f.fetchedAt()).atZone(f.zone()).format(CLOCK));
+        else {
+            long time = sourceTime(f);
+            boolean stale = System.currentTimeMillis() - time >= STALE_AFTER;
+            int status = stale ? R.string.status_stale : reading.failed() || f.validAt() == 0
+                    ? R.string.status_saved : R.string.status_updated;
+            title = getString(status, Instant.ofEpochMilli(time).atZone(f.zone()).format(CLOCK));
+        }
         dashboard.setStatus(title,updating && !explorer);
     }
 

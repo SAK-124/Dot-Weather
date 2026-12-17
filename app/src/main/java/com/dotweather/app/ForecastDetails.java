@@ -14,7 +14,9 @@ import android.view.animation.DecelerateInterpolator;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
@@ -50,6 +52,9 @@ final class ForecastDetails extends ScrollView {
     private TextView heroCondition;
     private ForecastArt heroArt;
     private LinearLayout timeline;
+    private LinearLayout airPanel;
+    private AirQuality.Reading air;
+    private boolean airLoaded;
     private int renderedPeriod = -1;
     Consumer<WeatherPalette> onPalette;
     private final TextView[] tabs = new TextView[4];
@@ -71,7 +76,10 @@ final class ForecastDetails extends ScrollView {
         if (city.equals(this.city) && Objects.equals(forecast, this.forecast)
                 && Objects.equals(day, this.day) && display.equals(this.display)) return;
         String key = city.id() + "/" + (day == null ? "" : day.date());
+        if (forecast != null && forecast.fetchedAt() == 0)
+            key += "/preview/" + forecast.code() + "/" + forecast.day();
         boolean changedDay = !key.equals(visibleDay);
+        boolean animateUpdate = colors != null && isLaidOut() && isShown();
         visibleDay = key;
         this.city = city;
         this.forecast = forecast;
@@ -80,6 +88,9 @@ final class ForecastDetails extends ScrollView {
         if (paletteAnimator != null) paletteAnimator.cancel();
         int scroll = changedDay ? 0 : getScrollY();
         body.removeAllViews();
+        airPanel = null;
+        air = null;
+        airLoaded = false;
         if (day == null) {
             selected = -1;
             targetPalette = basePalette;
@@ -93,6 +104,7 @@ final class ForecastDetails extends ScrollView {
         if (changedDay || selected < 0 || selected >= hours.size()) {
             LocalDateTime now = LocalDateTime.now(forecast.zone());
             int target = day.date().equals(now.toLocalDate()) ? now.getHour() : 12;
+            if (forecast.fetchedAt() == 0) target = forecast.day() ? 12 : 0;
             selected = -1;
             for (int i = 0; i < hours.size(); i++) {
                 if (selected < 0
@@ -102,8 +114,9 @@ final class ForecastDetails extends ScrollView {
             }
         }
         WeatherData.Hour selectedHour = selected < 0 ? null : hours.get(selected);
-        targetPalette = selectedHour == null ? basePalette : paletteFor(selectedHour);
-        applyPalette(targetPalette);
+        WeatherPalette next = selectedHour == null ? basePalette : paletteFor(selectedHour);
+        targetPalette = animateUpdate ? null : next;
+        applyPalette(animateUpdate ? colors : next);
         addLocation(city, forecast);
         LinearLayout hero = row();
         body.addView(hero, full(107));
@@ -144,12 +157,7 @@ final class ForecastDetails extends ScrollView {
         sun.addView(arc, weight(1));
         fact(sun, "SUNSET", day.sunset() == null ? "—" : CLOCK.format(day.sunset()), true);
         rule(body);
-        String total = Double.isFinite(day.precipitation())
-                ? String.format(
-                        Locale.ROOT,
-                        display.fahrenheit() ? "%.2f in" : "%.1f mm",
-                        display.fahrenheit() ? day.precipitation() / 25.4 : day.precipitation())
-                : "—";
+        String total = amount(day.precipitation());
         factPair("PRECIP. CHANCE", number(day.precipitationChance(), "%"), "PRECIP. TOTAL", total);
         factPair("PEAK WIND", display.speed(day.peakWind()), "PEAK GUST", display.speed(day.gust()));
         String[] compass = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
@@ -165,33 +173,17 @@ final class ForecastDetails extends ScrollView {
         heading.setTypeface(HEAVY);
         hourly.addView(heading, weight(1));
         if (hours.isEmpty()) {
+            transitionPalette(next, animateUpdate);
             unavailable();
             return;
         }
-        LinearLayout rail = row();
-        rail.setPadding(dp(3), dp(3), dp(3), dp(3));
-        rail.setBackground(surface(0xff25262b, 9));
-        body.addView(rail, full(44));
-        for (int i = 0; i < 4; i++) {
-            final int period = i;
-            TextView tab = label(PERIODS[i], 12, palette -> 0xfff8f4e9);
-            GradientDrawable selection = surface(colors.accent(), 7);
-            bindPalette(tab, palette -> {
-                selection.setColor(palette.accent());
-                tab.setTextColor(tab.isSelected() ? palette.accentInk() : 0xfffaf5ed);
-                if (tab.isSelected() != (tab.getBackground() != null)) {
-                    tab.setBackground(tab.isSelected() ? selection : null);
-                }
-            });
-            tab.setGravity(Gravity.CENTER);
-            tab.setOnClickListener(v -> selectPeriod(period));
-            rail.addView(tab, weight(1));
-            tabs[i] = tab;
-        }
+        addTabs(PERIODS, tabs, this::selectPeriod);
         timeline = column();
         renderedPeriod = -1;
         body.addView(timeline);
-        select(selected, false);
+        select(selected, animateUpdate);
+        if (forecast.fetchedAt() == 0) addAirQuality(true);
+        else if (day.equals(forecast.dayFor(null))) addAirQuality(false);
         scrollTo(0, scroll);
     }
 
@@ -250,7 +242,7 @@ final class ForecastDetails extends ScrollView {
         }
         WeatherPalette start = colors;
         paletteAnimator = ValueAnimator.ofFloat(0, 1);
-        paletteAnimator.setDuration(160);
+        paletteAnimator.setDuration(420);
         paletteAnimator.setInterpolator(new DecelerateInterpolator());
         paletteAnimator.addUpdateListener(frame ->
                 applyPalette(WeatherPalette.blend(start, next, (float) frame.getAnimatedValue())));
@@ -399,6 +391,219 @@ final class ForecastDetails extends ScrollView {
         }
     }
 
+    private void addTabs(String[] labels, TextView[] buttons, java.util.function.IntConsumer onSelect) {
+        LinearLayout rail = row();
+        rail.setPadding(dp(3), dp(3), dp(3), dp(3));
+        rail.setBackground(surface(0xff25262b, 9));
+        body.addView(rail, full(44));
+        for (int i = 0; i < labels.length; i++) {
+            int index = i;
+            TextView tab = label(labels[i], 12, palette -> 0xfffaf5ed);
+            GradientDrawable selection = surface(colors.accent(), 7);
+            bindPalette(tab, palette -> {
+                selection.setColor(palette.accent());
+                tab.setTextColor(tab.isSelected() ? palette.accentInk() : 0xfffaf5ed);
+                if (tab.isSelected() != (tab.getBackground() != null))
+                    tab.setBackground(tab.isSelected() ? selection : null);
+            });
+            tab.setGravity(Gravity.CENTER);
+            tab.setOnClickListener(v -> onSelect.accept(index));
+            rail.addView(tab, weight(1));
+            buttons[i] = tab;
+        }
+    }
+
+    private void addAirQuality(boolean preview) {
+        airPanel = column();
+        airPanel.setBackground(surface(AirQualitySummary.SURFACE, 16));
+        airPanel.setPadding(dp(13), dp(5), dp(13), dp(3));
+        LinearLayout.LayoutParams slot = new LinearLayout.LayoutParams(-1, -2);
+        slot.topMargin = dp(22);
+        body.addView(airPanel, slot);
+        if (preview) {
+            airPanel.addView(new AirQualitySummary(getContext()), new LinearLayout.LayoutParams(-1, -2));
+            TextView hint = airLabel("Tap the key to try each AQI level.", 11, AirQualitySummary.MUTED);
+            airPanel.addView(hint, full(30));
+        } else {
+            airMessage("Loading…");
+        }
+    }
+
+    void showAirQuality(AirQuality.Reading reading) {
+        if (airPanel == null || airLoaded && Objects.equals(air, reading)) return;
+        air = reading;
+        airLoaded = true;
+        airPanel.removeAllViews();
+        if (reading == null) {
+            airMessage("Unavailable");
+            return;
+        }
+
+        List<AirQualityPlot.Sample> values = new ArrayList<>();
+        for (AirQuality.Hour hour : reading.hours()) {
+            LocalDateTime time = LocalDateTime.ofInstant(Instant.ofEpochMilli(hour.time()), forecast.zone());
+            boolean tomorrow = time.toLocalDate().isAfter(day.date());
+            values.add(new AirQualityPlot.Sample(CLOCK.format(time), tomorrow, hour.aqi()));
+        }
+        LocalDateTime time = reading.validAt() > 0
+                ? LocalDateTime.ofInstant(Instant.ofEpochMilli(reading.validAt()), forecast.zone()) : null;
+        String status = reading.stale() ? "SAVED" : "NOW";
+        String sourceTime = time == null ? "" : CLOCK.format(time);
+        String stamp = sourceTime.isEmpty() ? status : status + " " + sourceTime;
+        AirQualitySummary summary = new AirQualitySummary(getContext(), reading.aqi(), stamp);
+        airPanel.addView(summary, new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout metrics = row();
+        airRule();
+        airPanel.addView(metrics, full(82));
+        addAirMetric(metrics, "PM2.5", concentration(reading.pm25()));
+        addAirMetric(metrics, "PM10", concentration(reading.pm10()));
+        if (values.stream().anyMatch(sample -> sample.aqi() >= 0))
+            addAirOutlook(metrics, reading, values, status, sourceTime);
+
+        TextView note = airLabel("Regional estimates · CAMS ENSEMBLE / Open-Meteo", 10, AirQualitySummary.MUTED);
+        note.setTypeface(Typeface.DEFAULT);
+        note.setSingleLine(false);
+        airPanel.addView(note, full(33));
+    }
+
+    private void addAirMetric(LinearLayout metrics, String name, String value) {
+        LinearLayout cell = column();
+        cell.setGravity(Gravity.CENTER_VERTICAL);
+        if (metrics.getChildCount() > 0) {
+            addMetricDivider(metrics);
+            cell.setPadding(dp(8), 0, dp(3), 0);
+        }
+        cell.addView(airLabel(name, 11, AirQualitySummary.INK), full(18));
+        TextView reading = airLabel(value, 20, AirQualitySummary.INK);
+        reading.setHorizontallyScrolling(false);
+        reading.setAutoSizeTextTypeUniformWithConfiguration(11, 20, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+        cell.addView(reading, full(25));
+        cell.addView(airLabel("µg/m³", 10, AirQualitySummary.MUTED), full(14));
+        cell.setContentDescription(name + ", " + value + " µg/m³");
+        metrics.addView(cell, new LinearLayout.LayoutParams(0, -1, 1));
+    }
+
+    private void addMetricDivider(LinearLayout metrics) {
+        View divider = new View(getContext());
+        divider.setBackgroundColor(AirQualitySummary.RULE);
+        metrics.addView(divider, new LinearLayout.LayoutParams(dp(1), dp(52)));
+    }
+
+    private void addAirOutlook(LinearLayout metrics, AirQuality.Reading reading,
+                               List<AirQualityPlot.Sample> values, String status, String sourceTime) {
+        addMetricDivider(metrics);
+        LinearLayout action = column();
+        action.setGravity(Gravity.CENTER_VERTICAL);
+        action.setPadding(dp(9), 0, 0, 0);
+        LinearLayout title = row();
+        title.addView(airIcon(AirIcon.TREND), new LinearLayout.LayoutParams(dp(14), dp(16)));
+        TextView label = airLabel("NEXT 24H", 10, AirQualitySummary.INK);
+        label.setHorizontallyScrolling(false);
+        label.setAutoSizeTextTypeUniformWithConfiguration(8, 10, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+        label.setGravity(Gravity.CENTER);
+        title.addView(label, weight(1));
+        View arrow = airIcon(AirIcon.CHEVRON);
+        title.addView(arrow, new LinearLayout.LayoutParams(dp(12), dp(16)));
+        action.addView(title, full(25));
+        View dots = new View(getContext()) {
+            private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            @Override protected void onDraw(Canvas c) {
+                for (int i = 0; i < 10; i++) {
+                    int index = Math.round(i * (values.size() - 1) / 9f);
+                    paint.setColor(AirQualitySummary.color(values.get(index).aqi()));
+                    c.drawCircle((i + .5f) * getWidth() / 10, getHeight() * .5f, dp(2.2f), paint);
+                }
+            }
+        };
+        action.addView(dots, full(18));
+        metrics.addView(action, new LinearLayout.LayoutParams(0, -1, 1.65f));
+
+        LinearLayout expanded = column();
+        expanded.setVisibility(GONE);
+        airPanel.addView(expanded, new LinearLayout.LayoutParams(-1, -2));
+        AirQualityPlot chart = new AirQualityPlot(getContext(), values, reading.aqi(), status, sourceTime);
+        expanded.addView(chart, full(205));
+        TextView hourly = airLabel("", 11, AirQualitySummary.MUTED);
+        expanded.addView(hourly, full(32));
+        chart.onHourSelected(index -> {
+            AirQuality.Hour hour = index < 0 ? null : reading.hours().get(index);
+            double pm25 = hour == null ? reading.pm25() : hour.pm25();
+            double pm10 = hour == null ? reading.pm10() : hour.pm10();
+            hourly.setText(getResources().getString(R.string.air_hourly_particles,
+                    concentrationWithUnits(pm25), concentrationWithUnits(pm10)));
+        });
+        action.setContentDescription("Next 24 hours, collapsed");
+        action.setFocusable(true);
+        TouchFeedback.onClick(action, view -> {
+            boolean show = expanded.getVisibility() != VISIBLE;
+            expanded.setVisibility(show ? VISIBLE : GONE);
+            arrow.setRotation(show ? 90 : 0);
+            action.setContentDescription("Next 24 hours, " + (show ? "expanded" : "collapsed"));
+        });
+    }
+
+    private enum AirIcon { TREND, CHEVRON }
+
+    private View airIcon(AirIcon icon) {
+        View view = new View(getContext()) {
+            private final Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+            @Override protected void onDraw(Canvas c) {
+                c.save();
+                c.scale(getWidth() / 18f, getHeight() / 18f);
+                line.setColor(AirQualitySummary.INK);
+                line.setStrokeWidth(1.5f);
+                line.setStrokeCap(Paint.Cap.ROUND);
+                line.setStyle(Paint.Style.STROKE);
+                switch (icon) {
+                    case TREND -> {
+                        c.drawLine(3, 15, 3, 11, line);
+                        c.drawLine(9, 15, 9, 7, line);
+                        c.drawLine(15, 15, 15, 2, line);
+                    }
+                    case CHEVRON -> {
+                        c.drawLine(6, 5, 11, 9, line);
+                        c.drawLine(11, 9, 6, 13, line);
+                    }
+                }
+                c.restore();
+            }
+        };
+        view.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return view;
+    }
+
+    private void airRule() {
+        View rule = new View(getContext());
+        rule.setBackgroundColor(AirQualitySummary.RULE);
+        airPanel.addView(rule, full(1));
+    }
+
+    private void airMessage(String text) {
+        TextView message = airLabel("Air quality  ·  " + text, 15, AirQualitySummary.INK);
+        message.setTypeface(Typeface.DEFAULT);
+        airPanel.addView(message, full(48));
+    }
+
+    private TextView airLabel(String text, int size, int color) {
+        return label(text, size, palette -> color);
+    }
+
+    private String amount(double mm) {
+        if (!Double.isFinite(mm)) return "—";
+        return display.fahrenheit() ? String.format(Locale.ROOT, "%.2f in", mm / 25.4)
+                                    : String.format(Locale.ROOT, "%.1f mm", mm);
+    }
+
+    private static String concentration(double value) {
+        return Double.isFinite(value) ? String.format(Locale.ROOT, "%.1f", value) : "—";
+    }
+
+    private static String concentrationWithUnits(double value) {
+        return Double.isFinite(value) ? concentration(value) + " µg/m³" : "—";
+    }
+
     private void unavailable() {
         body.addView(label("Hourly forecast unavailable", 16, WeatherPalette::ink), full(48));
         TextView retry = label("↻  REFRESH FORECAST", 13, WeatherPalette::accentInk);
@@ -422,7 +627,7 @@ final class ForecastDetails extends ScrollView {
     private void fact(LinearLayout row, String name, String value) {
         fact(row, name, value, false);
     }
-    private void fact(LinearLayout row, String name, String value, boolean end) {
+    private TextView fact(LinearLayout row, String name, String value, boolean end) {
         LinearLayout box = column();
         box.setGravity(Gravity.CENTER_VERTICAL);
         TextView caption = label(name, 9, WeatherPalette::ink), reading = label(value, 16, WeatherPalette::ink);
@@ -433,6 +638,7 @@ final class ForecastDetails extends ScrollView {
         box.addView(caption, full(17));
         box.addView(reading, full(24));
         row.addView(box, weight(1));
+        return reading;
     }
     private static String number(double n, String suffix) {
         return Double.isFinite(n) ? Math.round(n) + suffix : "—";

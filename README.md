@@ -28,7 +28,9 @@ The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Weather data
 
-We use [Open-Meteo's free API](https://open-meteo.com/) for non-commercial use to keep Dot Weather free. The app sends the selected city's coordinates to its forecast API. City searches are sent to its geocoding API. If you choose “Find my city,” the app uses your approximate location to select coordinates for the forecast.
+Weather forecasts, including hourly precipitation chances and daily precipitation totals, use [Open-Meteo's free API for non-commercial use](https://open-meteo.com/), which helps keep Dot Weather free. The app sends the selected city's coordinates to its forecast API. City searches are sent to its geocoding API. If you choose “Find my city,” the app uses your approximate location to select coordinates for the forecast.
+
+The air quality forecast uses [CAMS ENSEMBLE](https://atmosphere.copernicus.eu/) data through [Open-Meteo's Air Quality API](https://open-meteo.com/en/docs/air-quality-api). The app requests air quality for the selected city and saves the response on the device for an hour.
 
 See Open-Meteo's [API terms](https://open-meteo.com/en/terms) and [data license](https://open-meteo.com/en/license).
 

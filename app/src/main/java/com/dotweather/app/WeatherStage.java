@@ -22,6 +22,8 @@ final class WeatherStage extends View {
     private WeatherPalette colors = WeatherPalette.of(DotGlyph.Icon.LOADING);
     private MatrixFrame painted;
     private boolean startOnDraw;
+    private DotGlyph.Icon pendingReform;
+    private boolean pendingIdle;
     private final float[] accents = new float[31*31], oldAccents = new float[31*31];
     private long roleStart;
     void palette(WeatherPalette next) { colors=next; invalidate(); }
@@ -82,6 +84,7 @@ final class WeatherStage extends View {
         vibrationUntil = 0;
         refreshTouch = false;
         awaitingSelection = false;
+        pendingReform = null;
         removeCallbacks(gatherTouch);
     }
 
@@ -99,7 +102,7 @@ final class WeatherStage extends View {
         }
         if (ValueAnimator.areAnimatorsEnabled()) {
             playback = poster && painted != null ? playback.scatterFrom(painted) : playback.scatter();
-            startOnDraw=false;
+            startOnDraw = poster;
             invalidate();
         }
     }
@@ -124,11 +127,17 @@ final class WeatherStage extends View {
         if (selectionReady) awaitingSelection = false;
         if (first || !ValueAnimator.areAnimatorsEnabled()) {
             playback = GlyphPlayback.idle(nextIcon, animateIdle, poster);
+            startOnDraw = false;
+            pendingReform = null;
         } else if (!awaitingSelection && (nextIcon != icon || (playback.scattering && (refreshed || selectionReady || cityChanged)))) {
             if ((refreshed || selectionReady) && playback.scattering) {
-                playback = playback.reform(nextIcon, animateIdle);
-                startOnDraw=false;
-                if (refreshTouch) postDelayed(gatherTouch, Math.max(0, playback.started - SystemClock.uptimeMillis()));
+                if (startOnDraw) {
+                    // A cached answer can arrive before the first scatter frame is drawn.
+                    pendingReform = nextIcon;
+                    pendingIdle = animateIdle;
+                } else {
+                    reform(nextIcon, animateIdle);
+                }
             } else {
                 stopRefreshFeedback();
                 playback = painted != null && poster ? playback.fromVisible(painted, nextIcon, animateIdle)
@@ -147,6 +156,11 @@ final class WeatherStage extends View {
         invalidate();
     }
 
+    private void reform(DotGlyph.Icon target, boolean animateIdle) {
+        playback = playback.reform(target, animateIdle);
+        if (refreshTouch) postDelayed(gatherTouch, Math.max(0, playback.started - SystemClock.uptimeMillis()));
+    }
+
     @Override
     protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
         frame.reset();
@@ -159,11 +173,20 @@ final class WeatherStage extends View {
         if (poster) {
             long now = SystemClock.uptimeMillis();
             boolean motion = ValueAnimator.areAnimatorsEnabled();
-            if (startOnDraw) { playback=playback.startAt(now); roleStart=now; startOnDraw=false; }
+            if (startOnDraw) {
+                playback = playback.startAt(now);
+                roleStart = now;
+                startOnDraw = false;
+                if (pendingReform != null) {
+                    reform(pendingReform, pendingIdle);
+                    pendingReform = null;
+                }
+            }
             MatrixFrame current = motion ? playback.at(now) : PosterGlyph.at(icon,0,false);
             painted=current;
             float roleMix=motion ? Math.min(1,(now-roleStart)/360f) : 1;
-            float pitch = Math.min(getWidth() / 25f, getHeight() / 24.5f);
+            // A refresh can light the outermost row, even when the resting art is small.
+            float pitch = (Math.min(getWidth(), getHeight()) - 2f) / MatrixFrame.SIDE;
             float cx = getWidth() / 2f, cy = getHeight() / 2f;
             for (int i=0; i<current.levels.length; i++) {
                 int level = current.levels[i] & 255;

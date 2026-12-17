@@ -32,7 +32,7 @@ final class OpenMeteoApi {
         return "https://api.open-meteo.com/v1/forecast?latitude=" + city.latitude()
                 + "&longitude=" + city.longitude()
                 + "&current=cloud_cover,temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day,wind_speed_10m"
-                + "&hourly=cloud_cover,temperature_2m,weather_code,is_day,wind_speed_10m,precipitation_probability"
+                + "&hourly=cloud_cover,temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m,precipitation_probability"
                 + "&daily=cloud_cover_mean,temperature_2m_max,temperature_2m_min,weather_code,wind_speed_10m_max,"
                 + "precipitation_probability_max,precipitation_sum,uv_index_max,wind_gusts_10m_max,wind_direction_10m_dominant,sunrise,sunset&timezone=auto&forecast_days=5";
     }
@@ -51,12 +51,12 @@ final class OpenMeteoApi {
             String region = admin.isEmpty() || admin.equals(city) || admin.equals(country)
                     ? country : (country.isEmpty() ? admin : admin + ", " + country);
             results.add(new WeatherData.City(item.getLong("id"), city, region,
-                    item.getDouble("latitude"), item.getDouble("longitude")));
+                    item.getDouble("latitude"), item.getDouble("longitude"), item.optString("country_code", "")));
         }
         return results;
     }
 
-    private static JSONObject request(String url) throws IOException, JSONException {
+    static JSONObject request(String url) throws IOException, JSONException {
         HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
         connection.setConnectTimeout(4500);
         connection.setReadTimeout(4500);
@@ -87,6 +87,8 @@ final class OpenMeteoApi {
         JSONArray low = daily.getJSONArray("temperature_2m_min");
         JSONArray high = daily.getJSONArray("temperature_2m_max");
         JSONArray codes = daily.getJSONArray("weather_code");
+        if (low.length() < dates.length() || high.length() < dates.length() || codes.length() < dates.length())
+            throw new JSONException("Daily forecast is incomplete");
         ZoneId zone;
         try {
             zone = ZoneId.of(response.getString("timezone"));
@@ -111,7 +113,8 @@ final class OpenMeteoApi {
                     daylight,
                     value(hourly, "temperature_2m", i),
                     value(hourly, "wind_speed_10m", i),
-                    value(hourly, "precipitation_probability", i));
+                    value(hourly, "precipitation_probability", i),
+                    value(hourly, "apparent_temperature", i));
             byDate.computeIfAbsent(time.toLocalDate(), key -> new ArrayList<>()).add(hour);
         }
         List<WeatherData.Day> days = new ArrayList<>();
@@ -129,19 +132,40 @@ final class OpenMeteoApi {
                     clock(daily, "sunrise", i), clock(daily, "sunset", i),
                     Collections.unmodifiableList(byDate.getOrDefault(date, Collections.emptyList()))));
         }
+        long validAt = 0;
+        try { validAt = LocalDateTime.parse(current.getString("time")).atZone(zone).toInstant().toEpochMilli(); }
+        catch (DateTimeException | JSONException ignored) { /* old or partial cached response */ }
+        long now = System.currentTimeMillis();
+        LocalDate localNowDate = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate();
+        WeatherData.Day currentDayForecast = null;
+        for (WeatherData.Day day : days) if (day.date().equals(localNowDate)) { currentDayForecast = day; break; }
+        boolean currentDay;
+        if (currentDayForecast != null && currentDayForecast.sunrise() != null && currentDayForecast.sunset() != null) {
+            currentDay = Daylight.at(java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalTime(),
+                    currentDayForecast.sunrise(), currentDayForecast.sunset());
+        } else if (validAt > 0 && now >= validAt && now - validAt < 15 * 60_000L
+                && (current.optInt("is_day", -1) == 0 || current.optInt("is_day", -1) == 1)) {
+            currentDay = current.optInt("is_day") == 1;
+        } else {
+            currentDay = Daylight.at(city, now);
+        }
         return new WeatherData.Forecast(
                 current.getDouble("temperature_2m"),
-                current.optDouble("apparent_temperature"),
+                optional(current, "apparent_temperature"),
                 current.optInt("relative_humidity_2m", -1),
-                current.optDouble("wind_speed_10m"),
+                optional(current, "wind_speed_10m"),
                 WeatherData.cloudBank(current.optInt("weather_code", -1), current.optDouble("cloud_cover")),
-                Daylight.at(city, System.currentTimeMillis()),
-                Collections.unmodifiableList(days), fetchedAt, zone);
+                currentDay,
+                Collections.unmodifiableList(days), fetchedAt, zone, validAt);
     }
 
     private static double value(JSONObject object, String key, int i) {
         JSONArray a = object.optJSONArray(key);
         return a == null ? Double.NaN : a.optDouble(i);
+    }
+
+    private static double optional(JSONObject object, String key) {
+        return object.has(key) && !object.isNull(key) ? object.optDouble(key, Double.NaN) : Double.NaN;
     }
 
     private static LocalTime clock(JSONObject daily, String key, int i) {

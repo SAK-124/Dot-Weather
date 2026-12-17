@@ -304,11 +304,29 @@ public final class WeatherWidget extends AppWidgetProvider {
                 .setAction(SOLAR_CHANGE), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         WeatherData data = new WeatherData(context);
         long now = System.currentTimeMillis(), next = Long.MAX_VALUE;
-        for (int id : ids(context)) next = Math.min(next, Daylight.nextChange(data.widgetCity(id), now));
-        for(Class<?> type:WeatherClock.TYPES) for(int id:WeatherClock.ids(context,type))
-            next=Math.min(next,Daylight.nextChange(data.widgetCity(id),now));
+        java.util.Map<Long, WeatherData.Forecast> forecasts = new java.util.HashMap<>();
+        for (int id : ids(context)) {
+            WeatherData.City city = data.widgetCity(id);
+            next = Math.min(next, nextSolarChange(data, city, now, forecasts));
+        }
+        for(Class<?> type:WeatherClock.TYPES) for(int id:WeatherClock.ids(context,type)) {
+            WeatherData.City city = data.clockCity(id);
+            next = Math.min(next, nextSolarChange(data, city, now, forecasts));
+        }
         if (next == Long.MAX_VALUE) alarm.cancel(tick);
         else alarm.set(android.app.AlarmManager.RTC, next + 1000, tick);
+    }
+
+    private static long nextSolarChange(WeatherData data, WeatherData.City city, long now,
+                                        java.util.Map<Long, WeatherData.Forecast> forecasts) {
+        if (!forecasts.containsKey(city.id())) forecasts.put(city.id(), data.reading(city).forecast());
+        WeatherData.Forecast forecast = forecasts.get(city.id());
+        if (forecast == null) return Daylight.nextChange(city, now);
+        WeatherData.Day today = forecast.dayFor(java.time.LocalDate.now(forecast.zone()));
+        if (today == null) return Daylight.nextChange(city, now);
+        WeatherData.Day tomorrow = forecast.dayFor(java.time.LocalDate.now(forecast.zone()).plusDays(1));
+        return Daylight.nextChange(city, now, forecast.zone(), today.sunrise(), today.sunset(),
+                tomorrow == null ? null : tomorrow.sunrise());
     }
 
     static boolean isActive(Context context, int id) {

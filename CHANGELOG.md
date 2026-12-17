@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.3.4
+
+- Air Quality now shows the current US AQI, PM2.5, PM10, and a 24-hour outlook. The particle animation responds to the reading.
+- In Explorer Mode, tap the Air Quality key to preview each level. Weather previews also mark conditions with animated art.
+- Updated the partly cloudy, overcast, and snow art. The forecast page follows the hour you select, and the dots shuffle when the weather changes.
+
 ## v0.3.3
 
 ### App and hourly forecast

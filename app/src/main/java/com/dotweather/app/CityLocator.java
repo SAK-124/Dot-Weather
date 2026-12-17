@@ -71,6 +71,7 @@ final class CityLocator implements LocationListener {
         long id = -2 - ((lat + 9000) * 36001 + lon + 18000);
         String name = "Current location";
         String region = String.format(Locale.ROOT, "%.2f°, %.2f°", lat/100d, lon/100d);
+        String countryCode = "";
         if (resolveName && Geocoder.isPresent()) {
             try {
                 List<Address> found = new Geocoder(context).getFromLocation(lat/100d, lon/100d, 1);
@@ -79,11 +80,12 @@ final class CityLocator implements LocationListener {
                     String locality = a.getLocality() != null ? a.getLocality() : a.getSubAdminArea();
                     if (locality != null && !locality.trim().isEmpty()) name = locality;
                     if (a.getCountryName() != null) region = a.getCountryName();
+                    if (a.getCountryCode() != null) countryCode = a.getCountryCode();
                 }
             } catch (IOException | IllegalArgumentException unavailable) {
                 // The coordinates can still be selected without a geocoder.
             }
         }
-        return new WeatherData.City(id, name, region, lat/100d, lon/100d);
+        return new WeatherData.City(id, name, region, lat/100d, lon/100d, countryCode);
     }
 }

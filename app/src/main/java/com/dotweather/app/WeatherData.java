@@ -17,13 +17,31 @@ import java.util.Collections;
 import java.util.List;
 
 final class WeatherData {
-    record City(long id, String name, String region, double latitude, double longitude) {}
-    record Hour(LocalDateTime time, int code, boolean daylight, double temperature, double wind, double precipitationChance) {}
+    record City(long id, String name, String region, double latitude, double longitude, String countryCode) {
+        City(long id, String name, String region, double latitude, double longitude) {
+            this(id, name, region, latitude, longitude, "");
+        }
+        boolean isPakistan() {
+            String normalizedRegion = region.trim().toLowerCase(java.util.Locale.ROOT);
+            return "PK".equalsIgnoreCase(countryCode) || normalizedRegion.equals("pakistan")
+                    || normalizedRegion.endsWith(", pakistan");
+        }
+    }
+    record Hour(LocalDateTime time, int code, boolean daylight, double temperature, double wind, double precipitationChance,
+                double feelsLike) {
+        Hour(LocalDateTime time, int code, boolean daylight, double temperature, double wind, double precipitationChance) {
+            this(time, code, daylight, temperature, wind, precipitationChance, Double.NaN);
+        }
+    }
     record Day(LocalDate date, int code, double low, double high, double peakWind, double precipitationChance,
                double precipitation, double uv, double gust, double direction, LocalTime sunrise, LocalTime sunset, List<Hour> hours) {}
 
     record Forecast(double temperature, double feelsLike, int humidity, double wind,
-                    int code, boolean day, List<Day> days, long fetchedAt, ZoneId zone) {
+                    int code, boolean day, List<Day> days, long fetchedAt, ZoneId zone, long validAt) {
+        Forecast(double temperature, double feelsLike, int humidity, double wind,
+                 int code, boolean day, List<Day> days, long fetchedAt, ZoneId zone) {
+            this(temperature, feelsLike, humidity, wind, code, day, days, fetchedAt, zone, 0);
+        }
         Day dayFor(LocalDate date) {
             LocalDate target = date == null ? LocalDate.now(zone) : date;
             for (Day d : days) if (d.date().equals(target)) return d;
@@ -107,7 +125,7 @@ final class WeatherData {
                 for (int i = 0; i < array.length(); i++) {
                     JSONObject item = array.getJSONObject(i);
                     cities.add(new City(item.getLong("id"), item.getString("name"), item.getString("region"),
-                            item.getDouble("lat"), item.getDouble("lon")));
+                            item.getDouble("lat"), item.getDouble("lon"), item.optString("country_code", "")));
                 }
                 if (!cities.isEmpty()) return cities;
             } catch (JSONException ignored) {
@@ -308,7 +326,8 @@ final class WeatherData {
         for (City city : cities) {
             JSONObject item = new JSONObject();
             try {
-                item.put("id", city.id()).put("name", city.name()).put("region", city.region());
+                item.put("id", city.id()).put("name", city.name()).put("region", city.region())
+                        .put("country_code", city.countryCode());
                 item.put("lat", city.latitude()).put("lon", city.longitude());
             } catch (JSONException exception) {
                 throw new IllegalArgumentException("Invalid city coordinates", exception);
@@ -324,16 +343,37 @@ final class WeatherData {
     void setHaptics(boolean enabled) { preferences.edit().putBoolean("haptics", enabled).apply(); }
     boolean blackAppIcon() { return preferences.getBoolean("black_app_icon", false); }
     void setBlackAppIcon(boolean enabled) { preferences.edit().putBoolean("black_app_icon", enabled).apply(); }
+    private void migratePreview() {
+        if (preferences.getBoolean("weather_preview_migrated_v2", false)) return;
+        int old = preferences.getInt("weather_preview_index", 0);
+        int[] oldCodes = {0, 0, 1, 1, 2, 2, 3, 45, 48, 51, 53, 55, 56, 57, 61, 63,
+                65, 66, 67, 71, 73, 75, 77, 80, 81, 82, 85, 86, 95, 96, 99, MOSTLY_CLOUDY};
+        boolean day = old != 1 && old != 3 && old != 5;
+        int code = old >= 0 && old < oldCodes.length ? oldCodes[old] : 0;
+        int index = 0;
+        for (int i = 0; i < WeatherPreview.ALL.size(); i++) {
+            if (WeatherPreview.ALL.get(i).code() == code) { index = i; break; }
+        }
+        preferences.edit().putInt("weather_preview_index", index).putBoolean("weather_preview_day", day)
+                .putBoolean("weather_preview_migrated_v2", true).apply();
+    }
+
     int previewIndex() {
+        migratePreview();
         int saved = preferences.getInt("weather_preview_index", 0);
         return saved >= 0 && saved < WeatherPreview.ALL.size() ? saved : 0;
     }
 
-    WeatherPreview preview() { return WeatherPreview.ALL.get(previewIndex()); }
+    boolean previewDay() { migratePreview(); return preferences.getBoolean("weather_preview_day", true); }
 
-    void selectPreview(int index) {
+    WeatherPreview preview() { return WeatherPreview.at(previewIndex(), previewDay()); }
+
+    void selectPreview(int index) { selectPreview(index, previewDay()); }
+
+    void selectPreview(int index, boolean day) {
+        migratePreview();
         if (index >= 0 && index < WeatherPreview.ALL.size())
-            preferences.edit().putInt("weather_preview_index", index).apply();
+            preferences.edit().putInt("weather_preview_index", index).putBoolean("weather_preview_day", day).apply();
     }
 
     Reading presented(Reading live) {
@@ -479,19 +519,30 @@ final class WeatherData {
             long lastAttempt = preferences.getLong("attempt_" + city.id(), 0);
             Forecast stored = cached.forecast();
             Day today = stored == null ? null : stored.dayFor(null);
-            boolean needsHourlyUpgrade = stored != null && !cached.failed() && today != null && today.hours().isEmpty()
-                    && !preferences.contains("hourly_attempt_" + city.id());
+            String hourlyFieldsUpgradeKey = "hourly_fields_upgrade_v2_" + city.id();
+            boolean missingFeelsLike = stored != null && stored.days().stream().flatMap(day -> day.hours().stream())
+                    .mapToDouble(Hour::feelsLike).noneMatch(Double::isFinite);
+            boolean missingHourlyFields = stored != null && today != null
+                    && (today.hours().isEmpty() || missingFeelsLike);
+            boolean needsHourlyUpgrade = stored != null && !cached.failed() && today != null
+                    && missingHourlyFields && !preferences.getBoolean(hourlyFieldsUpgradeKey, false);
             // Current conditions are sampled at 15-minute intervals by Open-Meteo.
             // Share a fresh result across pull-to-refresh, app resume, and widget jobs.
             long maxAge = force ? MANUAL_FRESH_FOR : FRESH_FOR;
+            long validAt = stored == null ? 0 : stored.validAt();
+            boolean sameModelInterval = validAt > 0 && Math.floorDiv(now, 15 * 60_000L) == Math.floorDiv(validAt, 15 * 60_000L);
+            long freshnessTime = validAt > 0 ? validAt : stored == null ? 0 : stored.fetchedAt();
             boolean fresh = !cached.failed() && today != null && !today.hours().isEmpty()
-                    && isRecent(now, stored.fetchedAt(), maxAge);
-            if (Thread.currentThread().isInterrupted() || fresh
+                    && (sameModelInterval || isRecent(now, freshnessTime, maxAge));
+            if (Thread.currentThread().isInterrupted() || (fresh && !needsHourlyUpgrade)
                     || (!needsHourlyUpgrade && isRecent(now, lastAttempt, REFRESH_COOLDOWN))) {
                 return cached;
             }
 
-            preferences.edit().putLong("attempt_" + city.id(), now).putBoolean("hourly_attempt_" + city.id(),true).apply();
+            SharedPreferences.Editor attempt = preferences.edit().putLong("attempt_" + city.id(), now)
+                    .putBoolean("hourly_attempt_" + city.id(), true);
+            if (needsHourlyUpgrade) attempt.putBoolean(hourlyFieldsUpgradeKey, true);
+            attempt.apply();
             try {
                 JSONObject response = OpenMeteoApi.fetchForecast(city);
                 long received = System.currentTimeMillis();
@@ -526,29 +577,39 @@ final class WeatherData {
     }
 
     static String condition(int code, boolean day) {
-        if (code == 0) return day ? "Clear skies" : "Clear night";
-        if (code == 1) return day ? "Mostly sunny" : "Mostly clear";
-        if (code == 2) return "Partly cloudy";
-        if (code == MOSTLY_CLOUDY) return "Mostly cloudy";
-        if (code == 3) return "Cloudy";
-        if (code == 45 || code == 48) return "Fog";
-        if (code == 51) return "Light drizzle";
-        if (code == 55) return "Dense drizzle";
-        if (code == 71) return "Light snow";
-        if (code == 75) return "Heavy snow";
-        if (code == 86) return "Heavy snow showers";
-        if (code >= 51 && code <= 57) return code >= 56 ? "Freezing drizzle" : "Drizzle";
-        if (code == 61) return "Light rain";
-        if (code == 65) return "Heavy rain";
-        if (code == 67) return "Heavy freezing rain";
-        if (code == 82) return "Heavy showers";
-        if (code == 96) return "Storm with hail";
-        if (code == 99) return "Heavy hailstorm";
-        if (code >= 61 && code <= 67) return code >= 66 ? "Freezing rain" : "Rain";
-        if (code >= 71 && code <= 77) return "Snow";
-        if (code >= 80 && code <= 82) return "Showers";
-        if (code == 85 || code == 86) return "Snow showers";
-        if (code >= 95 && code <= 99) return "Thunderstorms";
-        return "Weather unavailable";
+        return switch (code) {
+            case 0 -> day ? "Clear skies" : "Clear night";
+            case 1 -> day ? "Mostly sunny" : "Mostly clear";
+            case 2 -> "Partly cloudy";
+            case MOSTLY_CLOUDY -> "Mostly cloudy";
+            case 3 -> "Overcast";
+            case 45 -> "Fog";
+            case 48 -> "Rime fog";
+            case 51 -> "Light drizzle";
+            case 53 -> "Drizzle";
+            case 55 -> "Dense drizzle";
+            case 56 -> "Freezing drizzle";
+            case 57 -> "Heavy freezing drizzle";
+            case 61 -> "Light rain";
+            case 62, 63, 64 -> "Rain";
+            case 65 -> "Heavy rain";
+            case 66 -> "Freezing rain";
+            case 67 -> "Heavy freezing rain";
+            case 71 -> "Light snow";
+            case 72, 73, 74 -> "Snow";
+            case 75 -> "Heavy snow";
+            case 76 -> "Snow";
+            case 77 -> "Snow grains";
+            case 80 -> "Light showers";
+            case 81 -> "Showers";
+            case 82 -> "Heavy showers";
+            case 85 -> "Snow showers";
+            case 86 -> "Heavy snow showers";
+            case 95, 98 -> "Thunderstorm";
+            case 96 -> "Storm with hail";
+            case 97 -> "Heavy thunderstorm";
+            case 99 -> "Heavy hailstorm";
+            default -> "Weather unavailable";
+        };
     }
 }

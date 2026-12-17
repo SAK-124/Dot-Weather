@@ -33,6 +33,7 @@ final class WeatherDashboard extends ViewGroup {
     private DotGlyph.Icon currentSky = DotGlyph.Icon.LOADING;
     private WeatherPalette targetPalette;
     private float circleWeight;
+    private float horizonWeight;
     private android.animation.ValueAnimator fade;
     java.util.function.Consumer<WeatherPalette> onPalette;
     private String temperature = "—";
@@ -54,7 +55,7 @@ final class WeatherDashboard extends ViewGroup {
         
         status = text("", 18, 56, 141, 35, 9.1f, BODY_TYPEFACE, Gravity.START);
         stage = new WeatherStage(context, true);
-        place(stage, 9, 99, 382, 262, 0);
+        place(stage, 9, 95, 382, 265, 0);
         condition = text("", 28, 485, 225, 30, 13.5f, LABEL_TYPEFACE, Gravity.START);
         unit = text("", 307, 483, 73, 34, 11, BODY_TYPEFACE, Gravity.END);
         String[] names = {"HUMIDITY", "WIND", "FEELS LIKE"};
@@ -121,7 +122,15 @@ final class WeatherDashboard extends ViewGroup {
         for (int i = 0; i < getChildCount(); i++) {
             View v = getChildAt(i);
             Zone z = (Zone) v.getTag();
-            if (v instanceof TextView t) t.setTextSize(TypedValue.COMPLEX_UNIT_PX, z.textSize * scaleX);
+            if (v instanceof TextView t) {
+                float size = z.textSize * scaleX;
+                t.setTextSize(TypedValue.COMPLEX_UNIT_PX, size);
+                if (t == city || t == condition) {
+                    float widthNeeded = t.getPaint().measureText(t.getText().toString());
+                    if (widthNeeded > z.width * scaleX)
+                        t.setTextSize(TypedValue.COMPLEX_UNIT_PX, Math.max(size * .65f, size * z.width * scaleX / widthNeeded));
+                }
+            }
             v.measure(MeasureSpec.makeMeasureSpec(Math.round(z.width * scaleX), MeasureSpec.EXACTLY),
                     MeasureSpec.makeMeasureSpec(Math.round(z.height * scaleY), MeasureSpec.EXACTLY));
         }
@@ -149,7 +158,7 @@ final class WeatherDashboard extends ViewGroup {
     void previewName(String name) {
         city.setText(getResources().getString(R.string.city_menu_label,name.toUpperCase(Locale.ROOT)));
         city.setContentDescription("Weather picker. "+name);
-        condition.setText(name.toUpperCase(Locale.ROOT));
+        requestLayout();
     }
     void setStatus(String value, boolean busy) {
         status.setText(value.toUpperCase(Locale.ROOT));
@@ -205,9 +214,10 @@ final class WeatherDashboard extends ViewGroup {
 
     private void transitionPalette(WeatherPalette next) {
         float targetCircleWeight = switch (currentSky) {
-            case CLEAR, NIGHT, PARTLY_DAY, PARTLY_NIGHT -> 1;
+            case CLEAR, NIGHT, MOSTLY_SUNNY, MOSTLY_CLEAR, PARTLY_DAY, PARTLY_NIGHT -> 1;
             default -> 0;
         };
+        float targetHorizonWeight = currentSky == DotGlyph.Icon.OVERCAST ? 1 : 0;
         if (next.equals(targetPalette)) {
             applyColors(palette);
             return;
@@ -219,12 +229,14 @@ final class WeatherDashboard extends ViewGroup {
         targetPalette = next;
         if (!shouldAnimate) {
             circleWeight = targetCircleWeight;
+            horizonWeight = targetHorizonWeight;
             applyColors(next);
             return;
         }
 
         WeatherPalette startingPalette = palette;
         float startingCircleWeight = circleWeight;
+        float startingHorizonWeight = horizonWeight;
         fade = android.animation.ValueAnimator.ofFloat(0, 1);
         fade.setDuration(330);
         fade.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
@@ -232,6 +244,7 @@ final class WeatherDashboard extends ViewGroup {
             float fraction = (float) animation.getAnimatedValue();
             circleWeight = startingCircleWeight
                     + (targetCircleWeight - startingCircleWeight) * fraction;
+            horizonWeight = startingHorizonWeight + (targetHorizonWeight - startingHorizonWeight) * fraction;
             applyColors(WeatherPalette.blend(startingPalette, next, fraction));
         });
         fade.start();
@@ -355,8 +368,19 @@ final class WeatherDashboard extends ViewGroup {
             paint.setAlpha(Math.round(255*circleWeight));
             c.drawCircle(294, 165, 245, paint);
         }
-        if (circleWeight<1) {
-            paint.setAlpha(Math.round(255*(1-circleWeight)));
+        if (horizonWeight > 0) {
+            paint.setAlpha(Math.round(255 * horizonWeight));
+            scratchPath.reset();
+            scratchPath.moveTo(0, -BOARD_HEIGHT);
+            scratchPath.lineTo(400, -BOARD_HEIGHT);
+            scratchPath.lineTo(400, 309);
+            scratchPath.cubicTo(273, 373, 114, 384, 0, 327);
+            scratchPath.close();
+            c.drawPath(scratchPath, paint);
+        }
+        float diagonalWeight = 1 - circleWeight - horizonWeight;
+        if (diagonalWeight > 0) {
+            paint.setAlpha(Math.round(255 * diagonalWeight));
             scratchPath.reset();
             scratchPath.moveTo(-600, -500);
             scratchPath.lineTo(1000, -500);
