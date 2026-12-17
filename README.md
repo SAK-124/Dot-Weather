@@ -1,18 +1,44 @@
 # Dot Weather
 
-Dot Weather is a playful, bold Android weather app inspired by Nothing’s dot-matrix design. The dots move, the colors change with the weather, and the temperature is big enough to read at a glance.
+Dot Weather is an open-source Android weather app inspired by Nothing’s dot-matrix design. It pairs big type with weather art that changes with the sky.
+
+**Dot Weather is still in beta.** Features and designs may change. Feedback and [bug reports](https://github.com/SAK-124/Dot-Weather/issues) are welcome.
 
 **[Download Dot Weather for Android](https://github.com/SAK-124/Dot-Weather/releases/latest)** · Android 8.0 or newer
 
 <p>
-  <img src="docs/screenshots/weather.png" width="245" alt="Dot Weather dashboard with animated drizzle drawn in dots">
-  <img src="docs/screenshots/forecast.png" width="245" alt="Forecast details with a temperature chart and hourly weather">
-  <img src="docs/screenshots/widgets.png" width="245" alt="Widget settings with previews of the Sculpt and Panel clocks">
+  <img src="docs/screenshots/weather.png" width="245" alt="Weather overview with a yellow theme, a dotted sun, and a five-day forecast">
+  <img src="docs/screenshots/forecast.png" width="245" alt="Hourly forecast with a temperature graph, sunrise and sunset times, and partly cloudy art">
+  <img src="docs/screenshots/air-quality.png" width="245" alt="Air quality panel with a sphere of particles, AQI, PM2.5, PM10, and the 24-hour chart">
 </p>
 
-Swipe over for the hourly forecast, or turn on Explorer mode to try any weather condition. The Sculpt and Panel clocks bring the same style to your home screen. Edit a style once to update all widgets that use it.
+## Forecast and air quality
 
-The original Glass, Solid, and Compact cards live under **Settings → Widgets → Legacy**. Dot Weather started with that widget.
+- See the current weather, feels-like temperature, and five-day forecast at a glance.
+- Swipe left for the hourly forecast. Pick an hour to see its weather art, temperature, and wind.
+- Scroll to **Air Quality** for the current US AQI, particulate readings, and the next 24 hours. The sphere’s colored dots reflect the reading.
+
+## Weather art
+
+<p>
+  <img src="docs/screenshots/art-night.png" width="177" alt="Partly cloudy night with a dotted crescent moon and cloud">
+  <img src="docs/screenshots/art-drizzle.png" width="177" alt="A dotted drizzle cloud on a deep blue background">
+  <img src="docs/screenshots/art-snow.png" width="177" alt="A cloud and three dotted snowflakes on a lavender background">
+  <img src="docs/screenshots/art-storm.png" width="177" alt="A dotted thundercloud with a yellow lightning bolt on a purple background">
+</p>
+
+Turn on Explorer Mode under **Settings → App → Experimental** to try different weather conditions and see which ones have animated art. In the Air Quality panel, tap the key to preview the six AQI levels.
+
+## Home-screen widgets
+
+<p>
+  <img src="docs/screenshots/home-widgets.png" width="285" alt="Sculpt and Panel clock widgets showing clear skies on an Android home screen">
+  <img src="docs/screenshots/widgets.png" width="285" alt="Widget settings showing the Sculpt and Panel previews and the original Glass weather card">
+</p>
+
+**Sculpt** and **Panel** show the local time and weather in two shapes. Add either from the Android widget picker and customize it under **Settings → Widgets**. Changes apply to every widget using that style.
+
+Dot Weather started with the original weather card. Its **Glass**, **Solid**, and **Compact** styles are under **Settings → Widgets → Legacy**.
 
 ## Build from source
 
@@ -36,7 +62,7 @@ See Open-Meteo's [API terms](https://open-meteo.com/en/terms) and [data license]
 
 ## Contributing
 
-[SAK-124](https://github.com/SAK-124) created and maintains Dot Weather. Pull requests are welcome.
+[SAK-124](https://github.com/SAK-124) created and maintains Dot Weather. Pull requests are welcome. For a bug report, include your Android version, Dot Weather version, and the steps to reproduce it.
 
 ## License
 
